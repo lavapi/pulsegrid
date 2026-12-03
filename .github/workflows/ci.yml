@@ -1,9 +1,9 @@
 name: CI
 
+# Runs only when started by hand (Actions → CI → Run workflow, or `gh workflow run CI --ref <branch>`), to keep
+# Actions costs down. Start it on a pull request's branch before merging: develop requires its checks.
 on:
-  pull_request:
-  push:
-    branches: [develop, main]
+  workflow_dispatch:
 
 permissions:
   contents: read
