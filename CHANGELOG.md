@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-03
+
 ### Added
 
 - Production releases: at the QA gate, **Copy test token** copies the `X-Release-Test` token without showing it (`GET /production-releases/test-token`, recorded in Activity as `production.release.test_token_copied`), and the card links to where QA tests each component (`PRODUCTION_RELEASES_QA_LINKS`). New settings `PRODUCTION_RELEASES_TEST_TOKEN_SECRET` and `PRODUCTION_RELEASES_TEST_HEADER`; the production role needs `secretsmanager:GetSecretValue` on the token's secret.
