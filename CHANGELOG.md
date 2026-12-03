@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-03
+
 ### Fixed
 
 - Pipelines: Run pipeline offered only the first 100 branches GitHub returns, by name, so in repositories with more branches `main` was missing and could not be run. The list now reads every page (up to 1,000 branches), with the default branch first and then protected branches, and starting a run checks the chosen branch with GitHub directly instead of in the cached list (`GitClient.hasBranch`).
