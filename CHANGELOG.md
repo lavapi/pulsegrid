@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Production releases: each release shows its mode (`mode` on the release: `normal`, `qa`, `canary` or `qa-canary`; one recorded before modes reads as `qa-canary`, an unknown one as null). The website's stage strip shows only the stages the mode passes, and without the canary the switch reads "Moving everyone", on the website and in the iPhone app, where approving at the QA gate also says where players go next.
+
 ## [0.44.0] - 2026-12-03
 
 ### Added

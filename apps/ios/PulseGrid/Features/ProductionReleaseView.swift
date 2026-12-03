@@ -69,6 +69,7 @@ private struct CurrentReleases: View {
             ForEach(releases, id: \.id) { release in
                 Section(release.components.map(\.name).joined(separator: ", ")) {
                     LabeledContent("Status") { StatusBadge(text: release.outcome, tone: release.outcomeTone) }
+                    LabeledContent("Mode", value: release.modeTitle)
                     if release.isWaiting, let deadline = release.gateUntil, deadline > .now {
                         LabeledContent("Rolls back by itself in") {
                             Text(timerInterval: Date.now...deadline, countsDown: true).monospacedDigit()
@@ -119,7 +120,10 @@ private struct CurrentReleases: View {
 
     private static func consequence(_ choice: String, _ release: ProductionRelease) -> String {
         switch choice {
-        case "approve": "QA passed. Part of the players move to it; the rest stay on the current version until someone promotes it."
+        case "approve":
+            release.passesCanary
+                ? "QA passed. Part of the players move to it; the rest stay on the current version until someone promotes it."
+                : "QA passed. Every player moves to it."
         case "promote": "Every player moves to it; the old version is retired after the bake."
         default: release.gate == "qa" ? "The new version is removed; players never see it." : "Every player goes back to the old version."
         }

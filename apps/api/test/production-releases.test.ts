@@ -89,6 +89,7 @@ describe('production releases', () => {
       id: RELEASE_ID,
       status: 'QA',
       components: [{ name: 'backend', tag: 'main-1a2b3c4' }],
+      mode: 'qa-canary',
       requestedBy: 'ada@example.test',
       createdAt: '2026-12-03T09:30:00.000Z',
       gate: 'qa',

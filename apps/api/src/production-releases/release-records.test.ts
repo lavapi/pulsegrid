@@ -7,6 +7,7 @@ const QA_ITEM = {
   id: { S: 'rel-20261203-0930' },
   status: { S: 'QA' },
   tags: { S: JSON.stringify({ backend: 'main-1a2b3c4' }) },
+  mode: { S: 'qa' },
   services: { S: JSON.stringify({ 'player-api': { canary: true } }) },
   requested_by: { S: 'ada@example.test' },
   created_at: { N: '1796290200' },
@@ -21,6 +22,7 @@ describe('release records', () => {
       id: 'rel-20261203-0930',
       status: 'QA',
       components: [{ name: 'backend', tag: 'main-1a2b3c4' }],
+      mode: 'qa',
       requestedBy: 'ada@example.test',
       createdAt: '2026-12-03T09:30:00.000Z',
       gate: 'qa',
@@ -68,6 +70,12 @@ describe('release records', () => {
       choices: [],
     });
     expect(isWaiting(release)).toBe(false);
+  });
+
+  it('reads a release recorded before modes as passing both gates, and an unknown mode as unknown', () => {
+    const before = Object.fromEntries(Object.entries(QA_ITEM).filter(([name]) => name !== 'mode'));
+    expect(toRelease(before).mode).toBe('qa-canary');
+    expect(toRelease({ ...QA_ITEM, mode: { S: 'sideways' } }).mode).toBeNull();
   });
 
   it('survives broken JSON, unknown decisions and missing fields', () => {

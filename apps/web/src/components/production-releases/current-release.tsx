@@ -1,10 +1,10 @@
-import type { ProductionRelease, ProductionReleaseQaLink } from '@pulsegrid/shared';
+import type { ProductionRelease, ProductionReleaseMode, ProductionReleaseQaLink } from '@pulsegrid/shared';
 import { Check, Rocket } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Time } from '@/components/ui/time';
-import { decisionText, isWaiting, RELEASE_STAGES, releaseStage, releaseStatus } from '@/lib/production-releases';
+import { decisionText, isWaiting, releaseMode, releaseStage, releaseStages, releaseStatus } from '@/lib/production-releases';
 import { DecisionButtons } from './decision-buttons';
 import { GateCountdown } from './gate-countdown';
 import { QaPanel } from './qa-panel';
@@ -18,13 +18,14 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-/** QA, part of the players, everyone, live: done steps ticked, the current one highlighted. */
-function StageStrip({ status }: { status: string }) {
-  const current = releaseStage(status);
+/** The stages the release's mode passes: done steps ticked, the current one highlighted. */
+function StageStrip({ status, mode }: { status: string; mode: ProductionReleaseMode | null }) {
+  const current = releaseStage(status, mode);
+  const stages = releaseStages(mode);
   if (current === null) return null;
   return (
     <ol className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs" aria-label="Release stages">
-      {RELEASE_STAGES.map((stage, index) => {
+      {stages.map((stage, index) => {
         const done = index < current || (index === current && status === 'SUCCEEDED');
         const here = index === current && !done;
         return (
@@ -37,7 +38,7 @@ function StageStrip({ status }: { status: string }) {
               {done && <Check className="size-3" aria-hidden />}
               {stage}
             </span>
-            {index < RELEASE_STAGES.length - 1 && <span className="text-muted-foreground/60">→</span>}
+            {index < stages.length - 1 && <span className="text-muted-foreground/60">→</span>}
           </li>
         );
       })}
@@ -57,7 +58,7 @@ const GATE_TEXT = {
 } as const;
 
 function ReleaseCard({ release, qaLinks }: { release: ProductionRelease; qaLinks: ProductionReleaseQaLink[] }) {
-  const status = releaseStatus(release.status);
+  const status = releaseStatus(release.status, release.mode);
   const decided = decisionText(release);
   const gate = release.gate ? GATE_TEXT[release.gate] : null;
   const name = release.components.map(({ name: component }) => component).join(', ') || 'Release';
@@ -86,8 +87,9 @@ function ReleaseCard({ release, qaLinks }: { release: ProductionRelease; qaLinks
       )}
       <Card>
         <CardHeader title={`${name} · release ${release.id}`} action={<Badge tone={status.tone} dot>{status.label}</Badge>} />
-        <StageStrip status={release.status} />
+        <StageStrip status={release.status} mode={release.mode} />
         <dl className="flex flex-col gap-3 p-5 text-[13px]">
+          <Row label="Mode">{releaseMode(release.mode)}</Row>
           {decided && <Row label="Decisions">{decided}</Row>}
           <Row label="Versions">
             <ul className="flex flex-col gap-0.5 font-mono text-xs">
