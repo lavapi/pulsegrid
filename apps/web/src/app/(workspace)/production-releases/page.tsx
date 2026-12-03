@@ -36,7 +36,7 @@ export default async function ProductionReleasesPage() {
       ) : view.ready ? (
         <>
           <LiveRefresh active={isInFlight(view.releases)} activeMs={IN_FLIGHT_REFRESH_MS} />
-          <CurrentReleases releases={view.releases} />
+          <CurrentReleases releases={view.releases} qaLinks={view.qaLinks ?? []} />
           {history ? (
             history.length > 0 && <ReleaseHistory releases={history} />
           ) : (

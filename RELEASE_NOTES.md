@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-03
+
+- Production releases: QA copies the test token with one click and opens the site, API or back office straight from the release card. People who decide releases get a phone notification when a release is ready for QA and when it reaches part of the players.
+
 ## [0.43.0] - 2026-12-03
 
 - Production releases: approve a release after QA has tested it on production, then promote it from part of the players to everyone, or roll it back, on the website and in the iPhone app. Every release in progress is shown, with a countdown to its automatic rollback.

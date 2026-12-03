@@ -51,13 +51,25 @@ export interface ProductionRelease {
   snapshot: string | null;
 }
 
+/** Where QA opens a component's new version, with the test header on. */
+export interface ProductionReleaseQaLink {
+  component: string;
+  url: string;
+}
+
 /**
  * The page: whether it's set up, and the releases in progress, one per component at most. current is the first of
- * them, for app versions that show a single release.
+ * them, for app versions that show a single release. qaLinks are where QA tests each component.
  */
 export type ProductionReleasesView =
   | { ready: false }
-  | { ready: true; releases: ProductionRelease[]; current: ProductionRelease | null };
+  | { ready: true; releases: ProductionRelease[]; current: ProductionRelease | null; qaLinks: ProductionReleaseQaLink[] };
+
+/** The header and token that reach a release's new versions while it waits for QA. */
+export interface ProductionReleaseTestToken {
+  header: string;
+  token: string;
+}
 
 export interface ProductionReleaseDecisionResult {
   releaseId: string;

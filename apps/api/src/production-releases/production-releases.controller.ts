@@ -2,6 +2,7 @@ import type {
   ProductionRelease,
   ProductionReleaseDecisionResult,
   ProductionReleasesView,
+  ProductionReleaseTestToken,
 } from '@pulsegrid/shared';
 import { Body, Controller, Get, Header, Post, Req, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
@@ -46,6 +47,13 @@ export class ProductionReleasesController {
   @Throttle(READ_LIMIT)
   history(@CurrentAuth() auth: AuthContext): Promise<ProductionRelease[]> {
     return this.releases.history(auth);
+  }
+
+  @Get('test-token')
+  @Header('Cache-Control', 'no-store')
+  @Throttle(DECIDE_LIMIT)
+  testToken(@CurrentAuth() auth: AuthContext, @Req() request: Request): Promise<ProductionReleaseTestToken> {
+    return this.releases.testToken(auth, request.ip);
   }
 
   @Post('decide')

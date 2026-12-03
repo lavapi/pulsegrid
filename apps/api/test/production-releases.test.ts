@@ -1,5 +1,6 @@
 import { DynamoDBClient, GetItemCommand, ScanCommand } from '@aws-sdk/client-dynamodb';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { mockClient } from 'aws-sdk-client-mock';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -9,8 +10,10 @@ import { setExtraPermissions, signIn, startTestApp, type TestContext, user } fro
 const fake = { region: 'eu-central-1', credentials: { accessKeyId: 'test', secretAccessKey: 'test' } };
 const dynamodb = new DynamoDBClient(fake);
 const lambda = new LambdaClient(fake);
+const secrets = new SecretsManagerClient(fake);
 const tables = mockClient(dynamodb);
 const functions = mockClient(lambda);
+const secretValues = mockClient(secrets);
 
 const RELEASE_ID = 'rel-20261203-0930';
 const release = (fields: Record<string, string> = {}) => ({
@@ -60,9 +63,10 @@ describe('production releases', () => {
     Object.assign(process.env, {
       PRODUCTION_RELEASES_ROLE_ARN: 'arn:aws:iam::860922939595:role/PulseGridProductionReleases',
       PRODUCTION_RELEASES_PROJECT: 'acme',
+      PRODUCTION_RELEASES_QA_LINKS: 'backend=https://api.dreamzino.test/health',
     });
     context = await startTestApp((builder) =>
-      builder.overrideProvider(PRODUCTION_CLIENTS).useValue({ dynamodb, lambda }),
+      builder.overrideProvider(PRODUCTION_CLIENTS).useValue({ dynamodb, lambda, secrets }),
     );
     approver = await signIn(context, context.acme, user('ada', 'developer'));
     viewer = await signIn(context, context.acme, user('vic', 'viewer'));
@@ -74,6 +78,7 @@ describe('production releases', () => {
   afterEach(async () => {
     tables.reset();
     functions.reset();
+    secretValues.reset();
     await context.owner.deleteFrom('audit_events').where('action', 'like', 'production.release.%').execute();
   });
 
@@ -99,7 +104,12 @@ describe('production releases', () => {
       choices: ['approve', 'rollback'],
       snapshot: null,
     };
-    expect(body).toEqual({ ready: true, releases: [expected], current: expected });
+    expect(body).toEqual({
+      ready: true,
+      releases: [expected],
+      current: expected,
+      qaLinks: [{ component: 'backend', url: 'https://api.dreamzino.test/health' }],
+    });
     expect((await http().get('/api/production-releases/waiting').set('Cookie', approver).expect(200)).body).toEqual({
       count: 1,
     });
@@ -108,7 +118,7 @@ describe('production releases', () => {
   it('says when no release is in progress, and leaves out ended ones', async () => {
     for (const item of [null, release({ status: 'SUCCEEDED' })]) {
       releaseInProgress(item);
-      expect((await http().get('/api/production-releases/current').set('Cookie', approver).expect(200)).body).toEqual({
+      expect((await http().get('/api/production-releases/current').set('Cookie', approver).expect(200)).body).toMatchObject({
         ready: true,
         releases: [],
         current: null,
@@ -225,9 +235,32 @@ describe('production releases', () => {
     });
   });
 
+  it('hands QA the test token, recording who took it, and never shows raw AWS errors', async () => {
+    secretValues.on(GetSecretValueCommand, { SecretId: 'dreamzino-production/release/test-header' }).resolves({ SecretString: 'tok-123' });
+    const { body, headers } = await http().get('/api/production-releases/test-token').set('Cookie', approver).expect(200);
+    expect(body).toEqual({ header: 'X-Release-Test', token: 'tok-123' });
+    expect(headers['cache-control']).toBe('no-store');
+    expect(await audit()).toEqual([
+      {
+        action: 'production.release.test_token_copied',
+        actor_email: 'ada@example.test',
+        target_id: 'test-token',
+        metadata: {},
+      },
+    ]);
+
+    secretValues.reset();
+    secretValues.on(GetSecretValueCommand).rejects(Object.assign(new Error('User: arn:aws:sts::121017505984 is not authorized'), { name: 'AccessDeniedException' }));
+    expect((await http().get('/api/production-releases/test-token').set('Cookie', approver).expect(503)).body).toEqual({
+      message: "PulseGrid couldn't read the test token. Try again in a minute, or ask DevOps for it.",
+    });
+  });
+
   it('is only for people allowed to decide, in the project that shows it', async () => {
     await http().get('/api/production-releases/current').set('Cookie', viewer).expect(403);
     await decide('approve', viewer).expect(403);
+    await http().get('/api/production-releases/test-token').set('Cookie', viewer).expect(403);
+    await http().get('/api/production-releases/test-token').set('Cookie', otherProject).expect(404);
     expect((await http().get('/api/production-releases/current').set('Cookie', otherProject).expect(200)).body).toEqual({
       ready: false,
     });
@@ -235,5 +268,6 @@ describe('production releases', () => {
     await decide('finish').expect(400);
     await decide('approve', approver, { releaseId: '' }).expect(400);
     expect(functions.commandCalls(InvokeCommand)).toHaveLength(0);
+    expect(secretValues.commandCalls(GetSecretValueCommand)).toHaveLength(0);
   });
 });
