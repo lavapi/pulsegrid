@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-03
+
 - Production releases: approve a release after QA has tested it on production, then promote it from part of the players to everyone, or roll it back, on the website and in the iPhone app. Every release in progress is shown, with a countdown to its automatic rollback.
+- The iPhone app 2.0.0 has a new layout: Home puts what's waiting on you first, then Services, Deploys and Access, with Search to find any service by name.
+- Live Activities and widgets on the iPhone: a production release waiting for you and your own database access count down on the Lock Screen, and widgets show health and what needs you.
+- On the iPhone, approvers can give, extend or revoke database access, and anyone can start failover tests.
+- Tapping a notification opens the screen it's about, and a wrong authenticator code no longer signs you out.
 
 ## [0.42.0] - 2026-11-27
 

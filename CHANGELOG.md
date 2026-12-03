@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-03
+
 ### Changed
 
 - Production releases follow the new release flow: a QA gate, where QA tests the release on production with the `X-Release-Test` header while players stay on the current version, then part of the players (30%), then everyone. The page shows every release in progress, one per component, with a stage strip and the gate's countdown, and offers only the decisions the release can take: **Approve**, **Promote to everyone**, **Reject** or **Roll back**. The API reads each component's `CURRENT#<component>` pointer (new setting `PRODUCTION_RELEASES_COMPONENTS`) instead of the `ACTIVE` marker the releases no longer write, sends the component with each decision, and returns `releases` beside `current`. Push notifications come once per gate. Decisions are audited as `production.release.approved`, `production.release.promoted` and `production.release.rolled_back`; the permission is now named **Approve, promote or roll back production releases**.
