@@ -121,10 +121,32 @@ describe('production release settings', () => {
       table: 'dreamzino-production-releases',
       decideFunction: 'dreamzino-production-release-decide',
       components: ['backend', 'frontend-next', 'backoffice'],
+      testTokenSecret: 'dreamzino-production/release/test-header',
+      testHeader: 'X-Release-Test',
+      qaLinks: [],
     });
     expect(() => loadProductionReleasesSetup({ PRODUCTION_RELEASES_ROLE_ARN: 'nope' })).toThrow('PRODUCTION_RELEASES_ROLE_ARN');
     expect(() =>
       loadProductionReleasesSetup({ PRODUCTION_RELEASES_COMPONENTS: 'backend,,web' }),
     ).toThrow('PRODUCTION_RELEASES_COMPONENTS');
+  });
+
+  it('reads where QA opens each component, and refuses anything but https links', () => {
+    const base = {
+      PRODUCTION_RELEASES_ROLE_ARN: 'arn:aws:iam::860922939595:role/PulseGridProductionReleases',
+      PRODUCTION_RELEASES_PROJECT: 'acme',
+    };
+    expect(
+      loadProductionReleasesSetup({
+        ...base,
+        PRODUCTION_RELEASES_QA_LINKS: ' frontend-next=https://dreamzino24.com , backoffice=https://production-dashboard.drmback.com',
+      })?.qaLinks,
+    ).toEqual([
+      { component: 'frontend-next', url: 'https://dreamzino24.com' },
+      { component: 'backoffice', url: 'https://production-dashboard.drmback.com' },
+    ]);
+    for (const links of ['frontend-next=http://dreamzino24.com', 'frontend-next', 'web site=https://x.test']) {
+      expect(() => loadProductionReleasesSetup({ ...base, PRODUCTION_RELEASES_QA_LINKS: links })).toThrow('PRODUCTION_RELEASES_QA_LINKS');
+    }
   });
 });

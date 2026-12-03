@@ -1,5 +1,6 @@
 import { DynamoDBClient, GetItemCommand, ScanCommand } from '@aws-sdk/client-dynamodb';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import type { ProductionRelease, ProductionReleaseChoice } from '@pulsegrid/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { assumedRoleCredentials } from '../common/assumed-role';
@@ -13,6 +14,7 @@ const MAX_SCAN_PAGES = 20;
 export interface ProductionClients {
   dynamodb: DynamoDBClient;
   lambda: LambdaClient;
+  secrets: SecretsManagerClient;
 }
 
 export const PRODUCTION_CLIENTS = Symbol('PRODUCTION_CLIENTS');
@@ -26,6 +28,7 @@ export const productionClients = (setup: ProductionReleasesSetup): ProductionCli
   return {
     dynamodb: new DynamoDBClient({ region: setup.region, credentials }),
     lambda: new LambdaClient({ region: setup.region, credentials }),
+    secrets: new SecretsManagerClient({ region: setup.region, credentials }),
   };
 };
 
@@ -100,6 +103,16 @@ export class ProductionReleasesAws {
       return { accepted: false, refusal: typeof message === 'string' ? message : undefined };
     }
     return { accepted: true, payload };
+  }
+
+  /** The token of the header that reaches a release's new versions, for QA. */
+  async testToken(): Promise<string> {
+    const { clients, setup } = this.ready();
+    const { SecretString: token } = await clients.secrets.send(new GetSecretValueCommand({ SecretId: setup.testTokenSecret }));
+    if (!token) {
+      throw new ProductionReleaseError(MESSAGES.cantReadToken);
+    }
+    return token;
   }
 
   private ready(): { clients: ProductionClients; setup: NonNullable<ProductionReleasesSetup> } {

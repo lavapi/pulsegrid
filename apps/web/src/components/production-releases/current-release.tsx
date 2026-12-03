@@ -1,4 +1,4 @@
-import type { ProductionRelease } from '@pulsegrid/shared';
+import type { ProductionRelease, ProductionReleaseQaLink } from '@pulsegrid/shared';
 import { Check, Rocket } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -7,6 +7,7 @@ import { Time } from '@/components/ui/time';
 import { decisionText, isWaiting, RELEASE_STAGES, releaseStage, releaseStatus } from '@/lib/production-releases';
 import { DecisionButtons } from './decision-buttons';
 import { GateCountdown } from './gate-countdown';
+import { QaPanel } from './qa-panel';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -47,7 +48,7 @@ function StageStrip({ status }: { status: string }) {
 const GATE_TEXT = {
   qa: {
     title: 'Ready for QA: players are still on the current version',
-    help: 'Test it on production by adding the X-Release-Test header with the release token (ask for it; it is kept in AWS Secrets Manager) to your browser, with an extension such as ModHeader, for the site, its API and the back office. Use test accounts.',
+    help: 'Test it on production with the test header: copy the token, add it in your browser, then open the links.',
   },
   canary: {
     title: 'Live for part of the players',
@@ -55,7 +56,7 @@ const GATE_TEXT = {
   },
 } as const;
 
-function ReleaseCard({ release }: { release: ProductionRelease }) {
+function ReleaseCard({ release, qaLinks }: { release: ProductionRelease; qaLinks: ProductionReleaseQaLink[] }) {
   const status = releaseStatus(release.status);
   const decided = decisionText(release);
   const gate = release.gate ? GATE_TEXT[release.gate] : null;
@@ -76,6 +77,9 @@ function ReleaseCard({ release }: { release: ProductionRelease }) {
               <p className="text-sm">
                 <GateCountdown until={release.gateUntil} />
               </p>
+            )}
+            {release.gate === 'qa' && (
+              <QaPanel links={qaLinks.filter(({ component }) => release.components.some(({ name }) => name === component))} />
             )}
           </div>
         </section>
@@ -114,14 +118,14 @@ function ReleaseCard({ release }: { release: ProductionRelease }) {
 }
 
 /** The releases in progress, one per component at most. */
-export function CurrentReleases({ releases }: { releases: ProductionRelease[] }) {
+export function CurrentReleases({ releases, qaLinks }: { releases: ProductionRelease[]; qaLinks: ProductionReleaseQaLink[] }) {
   if (releases.length === 0) {
     return <EmptyState icon={Rocket} title="No release in progress" description="Production is on its current versions." />;
   }
   return (
     <div className="flex flex-col gap-6">
       {releases.map((release) => (
-        <ReleaseCard key={release.id} release={release} />
+        <ReleaseCard key={release.id} release={release} qaLinks={qaLinks} />
       ))}
     </div>
   );

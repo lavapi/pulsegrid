@@ -3,6 +3,7 @@ import type {
   ProductionReleaseChoice,
   ProductionReleaseDecisionResult,
   ProductionReleasesView,
+  ProductionReleaseTestToken,
 } from '@pulsegrid/shared';
 import {
   ConflictException,
@@ -32,6 +33,7 @@ const ACTIONS = {
   rollback: 'production.release.rolled_back',
 } as const;
 const FAILED_ACTION = 'production.release.decision_failed';
+const TOKEN_ACTION = 'production.release.test_token_copied';
 
 /** Why this decision can't be made on this release now, or null when it can. */
 const refusalFor = (release: ProductionRelease | undefined, choice: ProductionReleaseChoice): string | null => {
@@ -59,7 +61,7 @@ export class ProductionReleasesService {
       return { ready: false };
     }
     const releases = await this.reading(() => this.aws.current());
-    return { ready: true, releases, current: releases[0] ?? null };
+    return { ready: true, releases, current: releases[0] ?? null, qaLinks: this.setup?.qaLinks ?? [] };
   }
 
   /** How many releases wait at a gate for a decision, for the badge beside the menu entry. */
@@ -89,7 +91,7 @@ export class ProductionReleasesService {
     const release = (await this.reading(() => this.aws.current())).find(({ id }) => id === releaseId);
     const refusal = refusalFor(release, choice);
     if (refusal || !release) {
-      await this.record(auth, FAILED_ACTION, release?.id ?? releaseId, choice, ipAddress, refusal ?? MESSAGES.noRelease);
+      await this.record(auth, FAILED_ACTION, release?.id ?? releaseId, ipAddress, { decision: DECISIONS[choice], result: refusal ?? MESSAGES.noRelease });
       throw new ConflictException(refusal ?? MESSAGES.noRelease);
     }
 
@@ -100,13 +102,27 @@ export class ProductionReleasesService {
     });
     if (!outcome?.accepted) {
       const message = outcome ? refusalMessage(outcome.refusal) : MESSAGES.cantDecide;
-      await this.record(auth, FAILED_ACTION, release.id, choice, ipAddress, message);
+      await this.record(auth, FAILED_ACTION, release.id, ipAddress, { decision: DECISIONS[choice], result: message });
       throw outcome ? new ConflictException(message) : new ServiceUnavailableException(message);
     }
 
-    await this.record(auth, ACTIONS[choice], release.id, choice, ipAddress, 'succeeded');
+    await this.record(auth, ACTIONS[choice], release.id, ipAddress, { decision: DECISIONS[choice], result: 'succeeded' });
     this.logger.log(`${auth.email} chose ${DECISIONS[choice]} for release ${release.id}`);
     return { releaseId: release.id, decision: DECISIONS[choice], decidedBy: auth.email };
+  }
+
+  /** The test header and its token, for QA to reach a release's new versions; every read is in Activity. */
+  async testToken(auth: AuthContext, ipAddress: string | undefined): Promise<ProductionReleaseTestToken> {
+    await this.requireShown(auth);
+    const token = await this.aws.testToken().catch((error: unknown) => {
+      this.logger.warn(`Reading the test token failed: ${error instanceof Error ? error.name : 'unknown error'}`);
+      return null;
+    });
+    if (!token || !this.setup) {
+      throw new ServiceUnavailableException(MESSAGES.cantReadToken);
+    }
+    await this.record(auth, TOKEN_ACTION, 'test-token', ipAddress, {});
+    return { header: this.setup.testHeader, token };
   }
 
   /** Reads from production, turning any AWS failure into a readable message and logging only its kind. */
@@ -139,19 +155,18 @@ export class ProductionReleasesService {
   private record(
     auth: AuthContext,
     action: string,
-    releaseId: string | null,
-    choice: ProductionReleaseChoice,
+    targetId: string | null,
     ipAddress: string | undefined,
-    result: string,
+    metadata: Record<string, string>,
   ): Promise<void> {
     return this.database.run(auth.tenantId, (trx) =>
       this.audit.record(trx, {
         tenantId: auth.tenantId,
         action,
         actor: { userId: auth.userId, email: auth.email },
-        target: { type: 'production_release', id: releaseId ?? 'none' },
+        target: { type: 'production_release', id: targetId ?? 'none' },
         ipAddress,
-        metadata: { decision: DECISIONS[choice], result },
+        metadata,
       }),
     );
   }

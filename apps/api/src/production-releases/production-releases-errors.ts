@@ -10,6 +10,7 @@ export const MESSAGES = {
   alreadyDecided: (by: string | null) =>
     by ? `This release was already decided by ${by}.` : 'Someone already decided on this release.',
   cantRead: "PulseGrid couldn't read the production release right now. Try again in a minute.",
+  cantReadToken: "PulseGrid couldn't read the test token. Try again in a minute, or ask DevOps for it.",
   cantDecide:
     "PulseGrid couldn't record the decision. Try again, or use the Release production workflow in GitHub.",
 } as const;
