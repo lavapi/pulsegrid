@@ -78,6 +78,35 @@ describe('GitHubClient', () => {
     expect(fetcher.mock.calls[0]?.[1].headers.authorization).toBe('Bearer secret');
   });
 
+  it('lists protected branches first and reads every page of branches', async () => {
+    const page = Array.from({ length: 100 }, (_, index) => ({ name: `feature/${String(index).padStart(3, '0')}` }));
+    const fetcher = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      const onePage = url.includes('protected=true') || !url.endsWith('page=1');
+      return Promise.resolve(json(onePage ? [{ name: 'dev' }, { name: 'main' }] : page));
+    });
+
+    const branches = await new GitHubClient('secret', fetcher).listBranches('o/r');
+
+    expect(branches.slice(0, 2)).toEqual(['dev', 'main']);
+    expect(branches).toHaveLength(102);
+    expect(fetcher.mock.calls.map(([url]) => url)).toContain(
+      'https://api.github.com/repos/o/r/branches?per_page=100&page=2',
+    );
+  });
+
+  it('checks one branch, slashes and all', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(json({ name: 'feature/x' }))
+      .mockResolvedValueOnce(json({ message: 'Branch not found' }, { status: 404 }));
+    const client = new GitHubClient('secret', fetcher);
+
+    await expect(client.hasBranch('o/r', 'feature/x')).resolves.toBe(true);
+    await expect(client.hasBranch('o/r', 'gone')).resolves.toBe(false);
+    expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.github.com/repos/o/r/branches/feature/x');
+  });
+
   it('only lists active workflows', async () => {
     const fetcher = vi.fn().mockResolvedValue(
       json({

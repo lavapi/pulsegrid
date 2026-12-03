@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Pipelines: Run pipeline lists every branch again, with main and the other protected branches at the top, in repositories with hundreds of branches.
+
 ## [0.45.0] - 2026-12-03
 
 - Production releases: the release card shows how the release goes out (normal, QA first, part of the players first, or both) and only the steps it passes, on the website and the iPhone.

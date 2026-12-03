@@ -38,6 +38,7 @@ export interface GitClient {
   listJobs(repository: string, runId: string): Promise<PipelineJob[]>;
   getRepository(repository: string): Promise<GitRepositoryInfo>;
   listBranches(repository: string): Promise<string[]>;
+  hasBranch(repository: string, branch: string): Promise<boolean>;
   readDefinition(workflow: GitWorkflow, ref: string): Promise<PipelineDefinition | null>;
   /** Starts a run; the new run's ID when the provider says it, which GitHub does in newer API versions. */
   startRun(
