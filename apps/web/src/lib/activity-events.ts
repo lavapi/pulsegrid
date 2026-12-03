@@ -68,6 +68,7 @@ const ACTION_LABELS: Record<string, string> = {
   'production.release.approved': 'Production release approved after QA',
   'production.release.promoted': 'Production release promoted to everyone',
   'production.release.rolled_back': 'Production release rolled back',
+  'production.release.test_token_copied': 'Production release test token copied',
   'production.release.decision_failed': 'Production release decision failed',
   'integration.slack.connected': 'Slack connected',
   'integration.slack.disconnected': 'Slack disconnected',

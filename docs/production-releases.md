@@ -20,7 +20,7 @@ The person deciding is always the one signed in; their email is passed to the re
 
 ## Testing a release on production
 
-While a release waits for QA, a request carrying the header `X-Release-Test: <token>` reaches the new versions; without it, the current ones. Ask for the token (it is kept in AWS Secrets Manager in the production account) and add the header in your browser with an extension such as ModHeader, for the site, its API and the back office, so the site's own calls reach the new API too. Turn the extension off to see the current version again. Use test accounts.
+While a release waits for QA, a request carrying the header `X-Release-Test: <token>` reaches the new versions; without it, the current ones. At the QA gate the card has **Copy test token**, which copies the token without showing it (each copy is recorded in Activity), and one-click links to where each component is tested. Add the header with the token in your browser with an extension such as ModHeader, for the site, its API and the back office, so the site's own calls reach the new API too, then open the links. Turn the extension off to see the current version again. Use test accounts.
 
 ## Who can use it
 
@@ -38,6 +38,11 @@ Set these on the API:
 | `PRODUCTION_RELEASES_TABLE` | Default `dreamzino-production-releases`. |
 | `PRODUCTION_RELEASES_DECIDE_FUNCTION` | Default `dreamzino-production-release-decide`. |
 | `PRODUCTION_RELEASES_COMPONENTS` | The components that ship as their own release, comma-separated. Default `backend,frontend-next,backoffice`. |
+| `PRODUCTION_RELEASES_QA_LINKS` | Where QA opens each component's new version, as `component=https://…` pairs, comma-separated, e.g. `frontend-next=https://dreamzino24.com,backoffice=https://production-dashboard.drmback.com`. Empty shows no links. |
+| `PRODUCTION_RELEASES_TEST_TOKEN_SECRET` | The secret holding the test header's token. Default `dreamzino-production/release/test-header`. |
+| `PRODUCTION_RELEASES_TEST_HEADER` | The test header's name. Default `X-Release-Test`. |
+
+The worker sends the push notifications at each gate: give it `PRODUCTION_RELEASES_ROLE_ARN` and `PRODUCTION_RELEASES_PROJECT` too, and let its role assume the production role.
 
 ## Access
 
@@ -58,12 +63,18 @@ PulseGrid stores nothing secret for this. Its API task role may only assume the 
       "Effect": "Allow",
       "Action": "lambda:InvokeFunction",
       "Resource": "arn:aws:lambda:eu-central-1:<production account>:function:dreamzino-production-release-decide"
+    },
+    {
+      "Sid": "ReadTestHeaderToken",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:eu-central-1:<production account>:secret:dreamzino-production/release/test-header-*"
     }
   ]
 }
 ```
 
-If the table is encrypted with a customer-managed KMS key, add `kms:Decrypt` on that key. The trust policy names only PulseGrid's API task role as principal, with `sts:AssumeRole`.
+If the table is encrypted with a customer-managed KMS key, add `kms:Decrypt` on that key. The trust policy names PulseGrid's API and worker task roles as principals, with `sts:AssumeRole`.
 
 ## When a decision is refused
 
