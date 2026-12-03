@@ -55,6 +55,7 @@ const client = {
   listJobs: async () => jobs,
   getRepository: async () => ({ defaultBranch: 'develop' }),
   listBranches: async () => ['develop'],
+  hasBranch: async (_repository: string, branch: string) => ['develop'].includes(branch),
   readDefinition: async () => null,
 } as unknown as GitClient;
 const git: GitProvider = {

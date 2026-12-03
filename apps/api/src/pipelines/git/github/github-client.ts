@@ -19,6 +19,7 @@ const API_ROOT = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
 const PAGE_SIZE = 100;
 const MAX_REPOSITORY_PAGES = 5;
+const MAX_BRANCH_PAGES = 10;
 const RUNS_PER_REQUEST = 50;
 const WORKFLOW_FOLDER = '.github/workflows/';
 
@@ -187,19 +188,11 @@ export class GitHubClient implements GitClient {
   }
 
   async listRepositories(organization: string): Promise<GitRepository[]> {
-    const repositories: GitRepository[] = [];
-    for (let page = 1; page <= MAX_REPOSITORY_PAGES; page += 1) {
-      const batch = await this.get<{ full_name: string; archived: boolean }[]>(
-        `/orgs/${encodeURIComponent(organization)}/repos?per_page=${PAGE_SIZE}&sort=pushed&page=${page}`,
-      );
-      repositories.push(
-        ...batch.filter(({ archived }) => !archived).map(({ full_name: fullName }) => ({ fullName })),
-      );
-      if (batch.length < PAGE_SIZE) {
-        break;
-      }
-    }
-    return repositories;
+    const repositories = await this.getPages<{ full_name: string; archived: boolean }>(
+      `/orgs/${encodeURIComponent(organization)}/repos?sort=pushed`,
+      MAX_REPOSITORY_PAGES,
+    );
+    return repositories.filter(({ archived }) => !archived).map(({ full_name: fullName }) => ({ fullName }));
   }
 
   async listWorkflows(repository: string): Promise<GitWorkflow[]> {
@@ -246,11 +239,25 @@ export class GitHubClient implements GitClient {
     return { defaultBranch };
   }
 
+  /** Protected branches first, then the rest: GitHub lists branches by name, so main can sort far down a long list. */
   async listBranches(repository: string): Promise<string[]> {
-    const branches = await this.get<{ name: string }[]>(
-      `/repos/${repository}/branches?per_page=${PAGE_SIZE}`,
-    );
-    return branches.map(({ name }) => name);
+    const [protectedBranches, branches] = await Promise.all([
+      this.getPages<{ name: string }>(`/repos/${repository}/branches?protected=true`, MAX_BRANCH_PAGES),
+      this.getPages<{ name: string }>(`/repos/${repository}/branches`, MAX_BRANCH_PAGES),
+    ]);
+    return [...new Set([...protectedBranches, ...branches].map(({ name }) => name))];
+  }
+
+  async hasBranch(repository: string, branch: string): Promise<boolean> {
+    const encodedBranch = branch.split('/').map(encodeURIComponent).join('/');
+    const response = await this.request(`/repos/${repository}/branches/${encodedBranch}`);
+    if (response.status === 404) {
+      return false;
+    }
+    if (!response.ok) {
+      throw errorFor(response.status, response.headers.get('x-ratelimit-remaining') === '0');
+    }
+    return true;
   }
 
   async readDefinition(workflow: GitWorkflow, ref: string): Promise<PipelineDefinition | null> {
@@ -331,6 +338,19 @@ export class GitHubClient implements GitClient {
     } catch {
       throw new GitProviderError("We couldn't reach GitHub. Please try again.");
     }
+  }
+
+  private async getPages<T>(path: string, maxPages: number): Promise<T[]> {
+    const separator = path.includes('?') ? '&' : '?';
+    const items: T[] = [];
+    for (let page = 1; page <= maxPages; page += 1) {
+      const batch = await this.get<T[]>(`${path}${separator}per_page=${PAGE_SIZE}&page=${page}`);
+      items.push(...batch);
+      if (batch.length < PAGE_SIZE) {
+        break;
+      }
+    }
+    return items;
   }
 
   private async get<T>(path: string): Promise<T> {
