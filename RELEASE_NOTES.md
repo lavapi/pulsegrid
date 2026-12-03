@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-03
+
 - Pipelines: Run pipeline lists every branch again, with main and the other protected branches at the top, in repositories with hundreds of branches.
 
 ## [0.45.0] - 2026-12-03
