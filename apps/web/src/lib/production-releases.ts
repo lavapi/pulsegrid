@@ -1,34 +1,60 @@
 import type { ProductionRelease } from '@pulsegrid/shared';
 import type { Tone } from './tone';
 
-export const WAITING_STATUS = 'HOLD';
-
 const STATUSES: Record<string, { label: string; tone: Tone }> = {
-  STARTED: { label: 'Starting', tone: 'primary' },
-  SWITCH: { label: 'Switching traffic', tone: 'primary' },
-  HOLD: { label: 'Waiting for a decision', tone: 'warning' },
-  FINISH: { label: 'Finishing', tone: 'primary' },
-  SUCCEEDED: { label: 'Finished', tone: 'success' },
+  PREPARING: { label: 'Preparing', tone: 'primary' },
+  STARTED: { label: 'Starting new versions', tone: 'primary' },
+  QA: { label: 'Waiting for QA', tone: 'warning' },
+  SWITCH: { label: 'Moving part of the players', tone: 'primary' },
+  CANARY: { label: 'On part of the players', tone: 'warning' },
+  PROMOTE: { label: 'Moving everyone', tone: 'primary' },
+  SUCCEEDED: { label: 'Live', tone: 'success' },
   ABORT: { label: 'Rolling back', tone: 'danger' },
   ROLLED_BACK: { label: 'Rolled back', tone: 'danger' },
   FAILED: { label: 'Failed', tone: 'danger' },
+  SUPERSEDED: { label: 'Replaced by a newer release', tone: 'neutral' },
 };
 
 export const releaseStatus = (status: string): { label: string; tone: Tone } =>
   STATUSES[status] ?? { label: status, tone: 'neutral' };
 
-const ENDED = new Set(['SUCCEEDED', 'ROLLED_BACK', 'FAILED']);
+/** The steps a release goes through on its way to every player. */
+export const RELEASE_STAGES = ['QA', 'Part of the players', 'Everyone', 'Live'] as const;
 
-/** Whether the release is still moving, so the page checks on it every 10 seconds. */
-export const isInFlight = (release: ProductionRelease | null): boolean => Boolean(release && !ENDED.has(release.status));
+const STAGE_OF: Record<string, number> = {
+  PREPARING: 0,
+  STARTED: 0,
+  QA: 0,
+  SWITCH: 1,
+  CANARY: 1,
+  PROMOTE: 2,
+  SUCCEEDED: 3,
+};
 
-export const isWaiting = (release: ProductionRelease): boolean =>
-  release.status === WAITING_STATUS && !release.decision;
+/** Which of RELEASE_STAGES the release is at; null once it went back or was replaced. */
+export const releaseStage = (status: string): number | null => STAGE_OF[status] ?? null;
 
-export const decisionText = ({ decision, decidedBy }: Pick<ProductionRelease, 'decision' | 'decidedBy'>): string | null => {
-  if (!decision) return null;
-  const what = decision === 'FINISH' ? 'Finished' : 'Rolled back';
-  return decidedBy ? `${what} by ${decidedBy}` : what;
+const ENDED = new Set(['SUCCEEDED', 'ROLLED_BACK', 'FAILED', 'SUPERSEDED']);
+
+/** Whether a release is still moving, so the page checks on it every 10 seconds. */
+export const isInFlight = (releases: ProductionRelease[]): boolean =>
+  releases.some((release) => !ENDED.has(release.status));
+
+/** At a gate, with nobody having decided yet. */
+export const isWaiting = (release: ProductionRelease): boolean => release.gate !== null && !release.decision;
+
+const PENDING: Record<string, string> = { APPROVE: 'Approved', PROMOTE: 'Promoted', ROLLBACK: 'Rolled back' };
+
+/** Who passed the gates and who decided, such as "QA approved by ada · Promoted by bo". */
+export const decisionText = (
+  release: Pick<ProductionRelease, 'qaPassedBy' | 'canaryPassedBy' | 'decision' | 'decidedBy'>,
+): string | null => {
+  const parts = [
+    release.qaPassedBy && `QA approved by ${release.qaPassedBy}`,
+    release.canaryPassedBy && `Promoted by ${release.canaryPassedBy}`,
+    release.decision && `${PENDING[release.decision]}${release.decidedBy ? ` by ${release.decidedBy}` : ''}`,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : null;
 };
 
 /** How long until the release rolls back by itself, such as "5 h 12 min". */

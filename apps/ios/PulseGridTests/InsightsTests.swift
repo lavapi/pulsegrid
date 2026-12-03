@@ -70,12 +70,13 @@ struct DatabaseActivityTests {
 }
 
 struct ReleaseHistoryTests {
-    @Test(arguments: [("FINISH", "Finished"), ("ROLLBACK", "Rolled back")])
-    func namesHowAReleaseEnded(decision: String, outcome: String) throws {
+    @Test(arguments: [("SUCCEEDED", "Live"), ("ROLLED_BACK", "Rolled back"), ("CANARY", "On part of the players"), ("PAUSED", "Paused")])
+    func namesWhereAReleaseIs(status: String, outcome: String) throws {
         let release = try decode(ProductionRelease.self, #"""
-        {"id":"rel-9","status":"DONE","components":[{"name":"api","tag":"1.4.0"}],"requestedBy":"ada","createdAt":"2026-11-27T10:00:00Z",
-         "holdUntil":null,"decision":"\#(decision)","decidedBy":"vic"}
+        {"id":"rel-9","status":"\#(status)","components":[{"name":"api","tag":"1.4.0"}],"requestedBy":"ada","createdAt":"2026-11-27T10:00:00Z",
+         "gate":null,"gateUntil":null,"qaPassedBy":"ada","canaryPassedBy":"vic","decision":null,"decidedBy":null,"choices":[]}
         """#)
         #expect(release.outcome == outcome)
+        #expect(release.decisions == "QA approved by ada · Promoted by vic")
     }
 }

@@ -1,10 +1,33 @@
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
-import type { ProductionRelease, ProductionReleaseComponent, ProductionReleaseDecision } from '@pulsegrid/shared';
+import type {
+  ProductionRelease,
+  ProductionReleaseChoice,
+  ProductionReleaseComponent,
+  ProductionReleaseDecision,
+  ProductionReleaseGate,
+} from '@pulsegrid/shared';
 
 export type ReleaseItem = Record<string, AttributeValue>;
 
-export const ACTIVE_ID = 'ACTIVE';
-export const WAITING = 'HOLD';
+/** Each component's release in progress is named by a CURRENT#<component> pointer item. */
+export const currentPointerId = (component: string): string => `CURRENT#${component}`;
+
+/** Pointer items (CURRENT#…, SERVICE#…) share the table with the releases. */
+export const isPointer = (item: ReleaseItem): boolean => (item['id']?.S ?? '').includes('#');
+
+const GATES: Record<string, ProductionReleaseGate> = { QA: 'qa', CANARY: 'canary' };
+
+/** What each status lets a person decide, as the decide function allows it. */
+const CHOICES: Record<string, ProductionReleaseChoice[]> = {
+  QA: ['approve', 'rollback'],
+  SWITCH: ['rollback'],
+  CANARY: ['promote', 'rollback'],
+  PROMOTE: ['rollback'],
+};
+
+const ENDED = new Set(['SUCCEEDED', 'FAILED', 'ROLLED_BACK', 'SUPERSEDED']);
+
+const DECISIONS = new Set<ProductionReleaseDecision>(['APPROVE', 'PROMOTE', 'ROLLBACK']);
 
 const text = (item: ReleaseItem, name: string): string | null => {
   const value = item[name];
@@ -12,10 +35,12 @@ const text = (item: ReleaseItem, name: string): string | null => {
   return raw === undefined || raw === '' ? null : raw;
 };
 
-/** Unix seconds, stored as a string or a number, as an ISO time; null when missing or not a time. */
+/** Unix seconds, stored as a string or a number, as an ISO time; null when missing, zero or not a time. */
 const time = (item: ReleaseItem, name: string): string | null => {
   const seconds = Number(text(item, name));
-  return text(item, name) !== null && Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null;
+  return text(item, name) !== null && Number.isFinite(seconds) && seconds > 0
+    ? new Date(seconds * 1000).toISOString()
+    : null;
 };
 
 const json = (item: ReleaseItem, name: string): unknown => {
@@ -38,26 +63,41 @@ const components = (item: ReleaseItem): ProductionReleaseComponent[] => {
 };
 
 const decision = (item: ReleaseItem): ProductionReleaseDecision | null => {
-  const value = text(item, 'decision')?.toUpperCase();
-  return value === 'FINISH' || value === 'ROLLBACK' ? value : null;
+  const value = text(item, 'decision')?.toUpperCase() as ProductionReleaseDecision | undefined;
+  return value && DECISIONS.has(value) ? value : null;
 };
 
 /** The release item as the page shows it; the per-service deployment details stay out. */
-export const toRelease = (item: ReleaseItem): ProductionRelease => ({
-  id: text(item, 'id') ?? '',
-  status: text(item, 'status') ?? 'UNKNOWN',
-  components: components(item),
-  requestedBy: text(item, 'requested_by'),
-  createdAt: time(item, 'created_at'),
-  holdStartedAt: time(item, 'hold_started_at'),
-  holdUntil: time(item, 'hold_until'),
-  decision: decision(item),
-  decidedBy: text(item, 'decided_by'),
-  snapshot: text(item, 'snapshot'),
-});
+export const toRelease = (item: ReleaseItem): ProductionRelease => {
+  const status = text(item, 'status') ?? 'UNKNOWN';
+  const decided = decision(item);
+  const gate = GATES[status] ?? null;
+  return {
+    id: text(item, 'id') ?? '',
+    status,
+    components: components(item),
+    requestedBy: text(item, 'requested_by'),
+    createdAt: time(item, 'created_at'),
+    gate,
+    gateStartedAt: gate ? time(item, 'gate_started_at') : null,
+    gateUntil: gate ? time(item, 'gate_until') : null,
+    qaPassedBy: text(item, 'qa_passed_by'),
+    qaPassedAt: time(item, 'qa_passed_at'),
+    canaryPassedBy: text(item, 'canary_passed_by'),
+    canaryPassedAt: time(item, 'canary_passed_at'),
+    decision: decided,
+    decidedBy: text(item, 'decided_by'),
+    decidedAt: time(item, 'decided_at'),
+    choices: decided ? [] : (CHOICES[status] ?? []),
+    snapshot: text(item, 'snapshot'),
+  };
+};
 
-export const activeReleaseId = (item: ReleaseItem | undefined): string | null =>
+export const pointedReleaseId = (item: ReleaseItem | undefined): string | null =>
   item ? text(item, 'release_id') : null;
+
+/** Still in progress: not yet live, rolled back, failed or replaced by a newer release. */
+export const isInFlight = (release: ProductionRelease): boolean => !ENDED.has(release.status);
 
 /** Newest first by when they started; releases without a start time go last. */
 export const newestFirst = (releases: ProductionRelease[], limit: number): ProductionRelease[] =>
@@ -65,6 +105,6 @@ export const newestFirst = (releases: ProductionRelease[], limit: number): Produ
     .sort((left, right) => (right.createdAt ?? '').localeCompare(left.createdAt ?? ''))
     .slice(0, limit);
 
-/** A release in its hold that nobody has finished or rolled back yet. */
+/** A release at a gate that nobody has passed or rolled back yet. */
 export const isWaiting = (release: ProductionRelease | null): release is ProductionRelease =>
-  release?.status === WAITING && !release.decision;
+  release !== null && release.gate !== null && release.decision === null;

@@ -136,15 +136,24 @@ struct DecodingTests {
         #expect(grant == nil)
     }
 
-    @Test func readsTheProductionReleaseWaitingForADecision() throws {
-        let view: ProductionReleasesView = try decode(#"""
-        {"ready":true,"current":{"id":"rel-1","status":"HOLD","components":[{"name":"backend","tag":"main-1a2b3c4"}],
-         "requestedBy":"ada@example.test","createdAt":"2026-11-18T09:30:00.000Z","holdStartedAt":null,
-         "holdUntil":"2026-11-18T17:40:00.000Z","decision":null,"decidedBy":null,"snapshot":null}}
-        """#)
-        guard case .ready(let release?) = view else { Issue.record("expected a release"); return }
-        #expect(release.isWaiting)
-        #expect(release.components.first?.tag == "main-1a2b3c4")
+    @Test func readsTheProductionReleasesWaitingAtAGate() throws {
+        let release = #"""
+        {"id":"rel-1","status":"CANARY","components":[{"name":"backend","tag":"main-1a2b3c4"}],
+         "requestedBy":"ada@example.test","createdAt":"2026-12-03T09:30:00.000Z","gate":"canary","gateStartedAt":null,
+         "gateUntil":"2026-12-03T17:40:00.000Z","qaPassedBy":"qa@example.test","qaPassedAt":null,"canaryPassedBy":null,
+         "canaryPassedAt":null,"decision":null,"decidedBy":null,"decidedAt":null,"choices":["promote","rollback"],"snapshot":null}
+        """#
+        let view: ProductionReleasesView = try decode(#"{"ready":true,"releases":[\#(release)],"current":\#(release)}"#)
+        guard case .ready(let releases) = view, let first = releases.first else { Issue.record("expected a release"); return }
+        #expect(first.isWaiting)
+        #expect(first.allowed == ["promote", "rollback"])
+        #expect(first.gateTitle == "Release on part of the players")
+        #expect(view.mostUrgent?.id == "rel-1")
+
+        // An older server sends only the release in progress as current.
+        let older: ProductionReleasesView = try decode(#"{"ready":true,"current":\#(release)}"#)
+        guard case .ready(let fromCurrent) = older else { Issue.record("expected a release"); return }
+        #expect(fromCurrent.map(\.id) == ["rel-1"])
 
         let notSetUp: ProductionReleasesView = try decode(#"{"ready":false}"#)
         guard case .notSetUp = notSetUp else { Issue.record("expected not set up"); return }

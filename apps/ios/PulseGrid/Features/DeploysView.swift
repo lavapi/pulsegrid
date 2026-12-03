@@ -68,8 +68,7 @@ struct DeploysView: View {
             ? nil
             : api.get("pipelines/apps/activity", query: ["environment": account.environmentId ?? ""])
         async let production: ProductionReleasesView? = canDecide ? try? await api.get("production-releases/current") : nil
-        var waiting: ProductionRelease?
-        if case .ready(let current?)? = await production, current.isWaiting { waiting = current }
+        let waiting = (await production)?.mostUrgent
         if canDecide { LiveActivities.follow(release: waiting) }
         let activity = try await pipelines
         return try await Deploys(
@@ -140,11 +139,11 @@ private struct WaitingReleaseRow: View {
     var body: some View {
         IconTile(symbol: "flag.checkered", color: .orange, size: 40)
         VStack(alignment: .leading, spacing: 2) {
-            Text("Production release waiting").font(.headline)
+            Text(release.gateTitle).font(.headline)
             Text(release.components.map { "\($0.name) \($0.tag)" }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
         }
         Spacer(minLength: 8)
-        if let deadline = release.holdUntil, deadline > .now {
+        if let deadline = release.gateUntil, deadline > .now {
             Text(timerInterval: Date.now...deadline, countsDown: true)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.orange)

@@ -3,6 +3,7 @@ import { z } from 'zod';
 const ROLE_ARN = /^arn:aws[a-z-]*:iam::\d{12}:role\/[\w+=,.@/-]{1,512}$/;
 const REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
 const NAME = /^[\w.-]{1,255}$/;
+const COMPONENTS = /^[\w.-]+(,[\w.-]+)*$/;
 
 const optional = z
   .string()
@@ -16,6 +17,7 @@ const schema = z.object({
   PRODUCTION_RELEASES_REGION: z.string().trim().regex(REGION).default('eu-central-1'),
   PRODUCTION_RELEASES_TABLE: z.string().trim().regex(NAME).default('dreamzino-production-releases'),
   PRODUCTION_RELEASES_DECIDE_FUNCTION: z.string().trim().regex(NAME).default('dreamzino-production-release-decide'),
+  PRODUCTION_RELEASES_COMPONENTS: z.string().trim().regex(COMPONENTS).default('backend,frontend-next,backoffice'),
 });
 
 export interface ProductionReleasesSettings {
@@ -25,6 +27,8 @@ export interface ProductionReleasesSettings {
   region: string;
   table: string;
   decideFunction: string;
+  /** The components that ship as their own release, each named by a CURRENT#<component> pointer. */
+  components: string[];
 }
 
 /** The settings, or null while the role or project isn't set, which turns the page off. */
@@ -48,5 +52,6 @@ export const loadProductionReleasesSetup = (env: NodeJS.ProcessEnv): ProductionR
     region: value.PRODUCTION_RELEASES_REGION,
     table: value.PRODUCTION_RELEASES_TABLE,
     decideFunction: value.PRODUCTION_RELEASES_DECIDE_FUNCTION,
+    components: value.PRODUCTION_RELEASES_COMPONENTS.split(','),
   };
 };

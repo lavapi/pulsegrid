@@ -58,8 +58,7 @@ struct HomeView: View {
         async let activity = optional(user?.can(.viewActivity) == true) {
             try await api.get("audit-events", query: ["limit": "5"]) as AuditEventPage
         }
-        var current: ProductionRelease?
-        if case .ready(let release)? = await release { current = release }
+        let current = (await release)?.mostUrgent
         if user?.can(.decideProductionReleases) == true { LiveActivities.follow(release: current) }
         let home = try await HomeSnapshot(
             categories: categories,
@@ -114,9 +113,9 @@ private struct NeedsYouSection: View {
         switch item {
         case .productionRelease(let release):
             CardLink { ProductionReleaseView() } content: {
-                NeedsYouRow(symbol: "flag.checkered", color: .orange, title: "Production release waiting",
+                NeedsYouRow(symbol: "flag.checkered", color: .orange, title: release.gateTitle,
                             detail: release.components.map(\.name).joined(separator: ", ")) {
-                    if let deadline = release.holdUntil, deadline > .now {
+                    if let deadline = release.gateUntil, deadline > .now {
                         Text(timerInterval: Date.now...deadline, countsDown: true)
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.orange)

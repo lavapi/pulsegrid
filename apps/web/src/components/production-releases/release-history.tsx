@@ -17,7 +17,7 @@ export function ReleaseHistory({ releases }: { releases: ProductionRelease[] }) 
               <th className="px-5 py-2.5 font-medium">Components</th>
               <th className="px-5 py-2.5 font-medium">Requested by</th>
               <th className="px-5 py-2.5 font-medium">Result</th>
-              <th className="px-5 py-2.5 font-medium">Decision</th>
+              <th className="px-5 py-2.5 font-medium">Decisions</th>
             </tr>
           </thead>
           <tbody>

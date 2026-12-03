@@ -65,6 +65,8 @@ const ACTION_LABELS: Record<string, string> = {
   'cloud.account.added': 'Cloud account added',
   'security.alert.status_changed': 'Security alert status changed',
   'production.release.finished': 'Production release finished',
+  'production.release.approved': 'Production release approved after QA',
+  'production.release.promoted': 'Production release promoted to everyone',
   'production.release.rolled_back': 'Production release rolled back',
   'production.release.decision_failed': 'Production release decision failed',
   'integration.slack.connected': 'Slack connected',

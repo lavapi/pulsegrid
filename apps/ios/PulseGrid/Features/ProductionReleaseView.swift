@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The production release waiting in its hold, finished or rolled back from the phone.
+/// The production releases in progress: approved after QA, promoted to everyone or rolled back from the phone.
 struct ProductionReleaseView: View {
     @Environment(AppModel.self) private var app
 
@@ -11,11 +11,11 @@ struct ProductionReleaseView: View {
             switch view {
             case .notSetUp:
                 ContentUnavailableView("Not set up here", systemImage: "shippingbox", description: Text("Production releases are decided in the project that runs them."))
-            case .ready(nil):
+            case .ready(let releases) where releases.isEmpty:
                 ContentUnavailableView("No release in progress", systemImage: "checkmark.seal", description: Text("You'll get a notification when one is waiting for you."))
                     .refreshable { await reload() }
-            case .ready(let release?):
-                CurrentRelease(release: release, reload: reload)
+            case .ready(let releases):
+                CurrentReleases(releases: releases, reload: reload)
             }
         }
         .navigationTitle("Production")
@@ -27,7 +27,7 @@ struct ProductionReleaseView: View {
     }
 }
 
-/// The last production releases, with who finished or rolled each back.
+/// The last production releases, with who approved, promoted or rolled each back.
 struct ProductionReleaseHistoryView: View {
     @Environment(AppModel.self) private var app
 
@@ -45,7 +45,7 @@ struct ProductionReleaseHistoryView: View {
                             StatusBadge(text: release.outcome, tone: release.outcomeTone)
                         }
                         Text(release.components.map { "\($0.name) \($0.tag)" }.joined(separator: ", ")).font(.caption).lineLimit(2)
-                        Text([release.decidedBy ?? release.requestedBy, release.createdAt?.formatted(date: .abbreviated, time: .shortened)].compactMap { $0 }.joined(separator: " · "))
+                        Text([release.decisions ?? release.requestedBy, release.createdAt?.formatted(date: .abbreviated, time: .shortened)].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -57,62 +57,80 @@ struct ProductionReleaseHistoryView: View {
     }
 }
 
-private struct CurrentRelease: View {
+private struct CurrentReleases: View {
     @Environment(AppModel.self) private var app
-    let release: ProductionRelease
+    let releases: [ProductionRelease]
     let reload: () async -> Void
-    @State private var confirming: String?
+    @State private var confirming: (release: ProductionRelease, choice: String)?
     @State private var deciding = false
 
     var body: some View {
         List {
-            Section {
-                LabeledContent("Release", value: release.id)
-                LabeledContent("Status") {
-                    StatusBadge(text: release.isWaiting ? "Waiting for you" : release.status.sentenceCased, tone: release.isWaiting ? .warning : .neutral)
-                }
-                if let requestedBy = release.requestedBy { LabeledContent("Requested by", value: requestedBy) }
-                if let holdUntil = release.holdUntil {
-                    LabeledContent("Hold ends") { Text(holdUntil, format: .dateTime.hour().minute()) }
-                }
-                if let decision = release.decision {
-                    LabeledContent("Decision", value: "\(decision.sentenceCased) by \(release.decidedBy ?? "someone")")
-                }
-            }
-            Section("Components") {
-                ForEach(release.components) { component in
-                    LabeledContent(component.name, value: component.tag).font(.callout.monospaced())
-                }
-            }
-            if release.isWaiting {
-                Section {
-                    Button("Finish release") { confirming = "finish" }.disabled(deciding)
-                    Button("Roll back", role: .destructive) { confirming = "rollback" }.disabled(deciding)
-                } footer: {
-                    Text("This changes production.")
+            ForEach(releases, id: \.id) { release in
+                Section(release.components.map(\.name).joined(separator: ", ")) {
+                    LabeledContent("Status") { StatusBadge(text: release.outcome, tone: release.outcomeTone) }
+                    if release.isWaiting, let deadline = release.gateUntil, deadline > .now {
+                        LabeledContent("Rolls back by itself in") {
+                            Text(timerInterval: Date.now...deadline, countsDown: true).monospacedDigit()
+                        }
+                    }
+                    if release.gate == "qa" {
+                        Text("Test it with the X-Release-Test header and the release token; players are still on the current version.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(release.components) { component in
+                        LabeledContent(component.name, value: component.tag).font(.callout.monospaced())
+                    }
+                    if let decisions = release.decisions { LabeledContent("Decisions", value: decisions) }
+                    if let requestedBy = release.requestedBy { LabeledContent("Requested by", value: requestedBy) }
+                    LabeledContent("Release", value: release.id).font(.caption)
+                    ForEach(release.allowed, id: \.self) { choice in
+                        Button(Self.label(choice, release), role: choice == "rollback" ? .destructive : nil) {
+                            confirming = (release, choice)
+                        }
+                        .disabled(deciding)
+                    }
                 }
             }
         }
         .refreshable { await reload() }
         .confirmationDialog(
-            confirming == "rollback" ? "Roll back this release?" : "Finish this release?",
+            confirming.map { "\(Self.label($0.choice, $0.release))?" } ?? "",
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
             titleVisibility: .visible
         ) {
-            if let choice = confirming {
-                Button(choice == "rollback" ? "Roll back production" : "Finish release", role: choice == "rollback" ? .destructive : nil) {
-                    Task { await decide(choice) }
+            if let pending = confirming {
+                Button(Self.label(pending.choice, pending.release), role: pending.choice == "rollback" ? .destructive : nil) {
+                    Task { await decide(pending.choice, pending.release) }
                 }
             }
+        } message: {
+            if let pending = confirming { Text(Self.consequence(pending.choice, pending.release)) }
         }
     }
 
-    private func decide(_ choice: String) async {
+    private static func label(_ choice: String, _ release: ProductionRelease) -> String {
+        switch choice {
+        case "approve": "Approve"
+        case "promote": "Promote to everyone"
+        default: release.gate == "qa" ? "Reject" : "Roll back"
+        }
+    }
+
+    private static func consequence(_ choice: String, _ release: ProductionRelease) -> String {
+        switch choice {
+        case "approve": "QA passed. Part of the players move to it; the rest stay on the current version until someone promotes it."
+        case "promote": "Every player moves to it; the old version is retired after the bake."
+        default: release.gate == "qa" ? "The new version is removed; players never see it." : "Every player goes back to the old version."
+        }
+    }
+
+    private func decide(_ choice: String, _ release: ProductionRelease) async {
         deciding = true
         defer { deciding = false }
-        struct Decision: Encodable { let decision: String }
+        struct Decision: Encodable { let decision: String; let releaseId: String }
         do {
-            let _: ProductionReleaseDecisionResult = try await app.api.post("production-releases/decide", body: Decision(decision: choice))
+            let _: ProductionReleaseDecisionResult = try await app.api.post("production-releases/decide", body: Decision(decision: choice, releaseId: release.id))
             await reload()
         } catch {
             app.show(error)
