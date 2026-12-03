@@ -376,8 +376,7 @@ export class PipelinesService {
     if (!definition.manual) {
       throw new ConflictException("This pipeline can't be started manually.");
     }
-    const branches = await this.call(() => this.branches(git));
-    if (!branches.includes(branch)) {
+    if (!(await this.call(() => git.client.hasBranch(repository, branch)))) {
       throw new BadRequestException('That branch no longer exists.');
     }
     const problem = validateInputs(definition, inputs);
@@ -596,7 +595,7 @@ export class PipelinesService {
           }
         : null,
       defaultBranch: scopedBranch ?? info.defaultBranch,
-      branches,
+      branches: [info.defaultBranch, ...branches.filter((name) => name !== info.defaultBranch)],
     };
   }
 

@@ -74,6 +74,7 @@ const provider: GitClient = {
   ],
   getRepository: async () => ({ defaultBranch: 'main' }),
   listBranches: async () => ['main', 'dev'],
+  hasBranch: async (_repository: string, branch: string) => ['main', 'dev'].includes(branch),
   readDefinition: async ({ repository, path }, ref) => {
     const content = state.files[`${repository}:${path}@${ref}`] ?? state.files[`${repository}:${path}`];
     return content === undefined ? null : parseWorkflowDefinition(content);

@@ -36,6 +36,7 @@ const clientFor = (token: string): GitClient => ({
   listJobs: async () => [],
   getRepository: async () => ({ defaultBranch: 'main' }),
   listBranches: async () => ['main'],
+  hasBranch: async (_repository: string, branch: string) => ['main'].includes(branch),
   readDefinition: async () => null,
   startRun: async () => null,
   rerun: async () => undefined,
