@@ -22,7 +22,7 @@ export function ReleaseHistory({ releases }: { releases: ProductionRelease[] }) 
           </thead>
           <tbody>
             {releases.map((release) => {
-              const status = releaseStatus(release.status);
+              const status = releaseStatus(release.status, release.mode);
               return (
                 <tr className="border-b last:border-0" key={release.id}>
                   <td className="whitespace-nowrap px-5 py-3 font-medium">{release.id}</td>

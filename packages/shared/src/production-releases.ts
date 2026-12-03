@@ -16,6 +16,10 @@ export type ProductionReleaseStatus = (typeof PRODUCTION_RELEASE_STATUSES)[numbe
 /** Where a release waits for a person: QA tests it while players stay on the old version, or part of the players are on it. */
 export type ProductionReleaseGate = 'qa' | 'canary';
 
+/** Which gates a release passes: none, QA, part of the players, or QA then part of the players. */
+export const PRODUCTION_RELEASE_MODES = ['normal', 'qa', 'canary', 'qa-canary'] as const;
+export type ProductionReleaseMode = (typeof PRODUCTION_RELEASE_MODES)[number];
+
 export type ProductionReleaseDecision = 'APPROVE' | 'PROMOTE' | 'ROLLBACK';
 
 /** What a person sends to decide; who decides always comes from their session. */
@@ -31,6 +35,8 @@ export interface ProductionRelease {
   /** The status as the release records it; an unknown one is shown as it is. */
   status: ProductionReleaseStatus | string;
   components: ProductionReleaseComponent[];
+  /** Null when the release names a mode PulseGrid doesn't know. */
+  mode: ProductionReleaseMode | null;
   requestedBy: string | null;
   createdAt: string | null;
   /** The gate it waits at, while it waits at one. */
