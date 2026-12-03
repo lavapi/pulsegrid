@@ -38,6 +38,8 @@ nonisolated struct ProductionRelease: Decodable, Equatable {
     let id: String
     let status: String
     let components: [ProductionReleaseComponent]
+    /// normal, qa, canary or qa-canary; nil from an older server or for a mode this app doesn't know.
+    let mode: String?
     let requestedBy: String?
     let createdAt: Date?
     /// "qa" while QA tests it with players still on the old version, "canary" while part of the players are on it.
@@ -56,6 +58,20 @@ nonisolated struct ProductionRelease: Decodable, Equatable {
 
     var allowed: [String] { decision == nil ? choices ?? [] : [] }
 
+    /// Whether part of the players get it first; an unknown mode may, so it counts as one that does.
+    var passesCanary: Bool { mode != "normal" && mode != "qa" }
+
+    /// How the release goes out, in plain words.
+    var modeTitle: String {
+        switch mode {
+        case "normal": "Normal: everyone at once"
+        case "qa": "QA first, then everyone"
+        case "canary": "Part of the players first"
+        case "qa-canary": "QA, then part of the players"
+        default: "Unknown"
+        }
+    }
+
     /// What the release waits for, for cards and the Lock Screen.
     var gateTitle: String { gate == "qa" ? "Release ready for QA" : "Release on part of the players" }
 
@@ -65,7 +81,7 @@ nonisolated struct ProductionRelease: Decodable, Equatable {
         case "PREPARING": "Preparing"
         case "STARTED": "Starting new versions"
         case "QA": "Waiting for QA"
-        case "SWITCH": "Moving part of the players"
+        case "SWITCH": passesCanary ? "Moving part of the players" : "Moving everyone"
         case "CANARY": "On part of the players"
         case "PROMOTE": "Moving everyone"
         case "SUCCEEDED": "Live"

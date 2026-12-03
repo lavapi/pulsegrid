@@ -1,10 +1,12 @@
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
-import type {
-  ProductionRelease,
-  ProductionReleaseChoice,
-  ProductionReleaseComponent,
-  ProductionReleaseDecision,
-  ProductionReleaseGate,
+import {
+  PRODUCTION_RELEASE_MODES,
+  type ProductionRelease,
+  type ProductionReleaseChoice,
+  type ProductionReleaseComponent,
+  type ProductionReleaseDecision,
+  type ProductionReleaseGate,
+  type ProductionReleaseMode,
 } from '@pulsegrid/shared';
 
 export type ReleaseItem = Record<string, AttributeValue>;
@@ -28,6 +30,8 @@ const CHOICES: Record<string, ProductionReleaseChoice[]> = {
 const ENDED = new Set(['SUCCEEDED', 'FAILED', 'ROLLED_BACK', 'SUPERSEDED']);
 
 const DECISIONS = new Set<ProductionReleaseDecision>(['APPROVE', 'PROMOTE', 'ROLLBACK']);
+
+const MODES = new Set<string>(PRODUCTION_RELEASE_MODES);
 
 const text = (item: ReleaseItem, name: string): string | null => {
   const value = item[name];
@@ -67,6 +71,12 @@ const decision = (item: ReleaseItem): ProductionReleaseDecision | null => {
   return value && DECISIONS.has(value) ? value : null;
 };
 
+/** Releases recorded before modes passed both gates, as the release workflow reads them. */
+const mode = (item: ReleaseItem): ProductionReleaseMode | null => {
+  const value = text(item, 'mode') ?? 'qa-canary';
+  return MODES.has(value) ? (value as ProductionReleaseMode) : null;
+};
+
 /** The release item as the page shows it; the per-service deployment details stay out. */
 export const toRelease = (item: ReleaseItem): ProductionRelease => {
   const status = text(item, 'status') ?? 'UNKNOWN';
@@ -76,6 +86,7 @@ export const toRelease = (item: ReleaseItem): ProductionRelease => {
     id: text(item, 'id') ?? '',
     status,
     components: components(item),
+    mode: mode(item),
     requestedBy: text(item, 'requested_by'),
     createdAt: time(item, 'created_at'),
     gate,

@@ -1,11 +1,12 @@
 import type { ProductionRelease } from '@pulsegrid/shared';
 import { describe, expect, it } from 'vitest';
-import { decisionText, isInFlight, isWaiting, releaseStage, releaseStatus, timeLeft } from './production-releases';
+import { decisionText, isInFlight, isWaiting, releaseMode, releaseStage, releaseStages, releaseStatus, timeLeft } from './production-releases';
 
 const release = (status: string, fields: Partial<ProductionRelease> = {}): ProductionRelease => ({
   id: 'r',
   status,
   components: [],
+  mode: 'qa-canary',
   requestedBy: null,
   createdAt: null,
   gate: null,
@@ -42,6 +43,22 @@ describe('production releases', () => {
       0, 0, 1, 2, 3,
     ]);
     expect(releaseStage('ROLLED_BACK')).toBeNull();
+  });
+
+  it('shows only the stages its mode passes', () => {
+    expect(releaseStages('normal')).toEqual(['Everyone', 'Live']);
+    expect(releaseStages('qa')).toEqual(['QA', 'Everyone', 'Live']);
+    expect(releaseStages('canary')).toEqual(['Part of the players', 'Everyone', 'Live']);
+    expect(releaseStages(null)).toEqual(['QA', 'Part of the players', 'Everyone', 'Live']);
+    expect([releaseStage('STARTED', 'qa'), releaseStage('QA', 'qa'), releaseStage('SWITCH', 'qa'), releaseStage('SUCCEEDED', 'qa')]).toEqual([0, 0, 1, 2]);
+    expect([releaseStage('SWITCH', 'normal'), releaseStage('SWITCH', 'canary')]).toEqual([0, 0]);
+  });
+
+  it('names the mode, and the switch by where it moves players', () => {
+    expect(releaseMode('normal')).toBe('Normal: everyone at once');
+    expect(releaseMode(null)).toBe('Unknown');
+    expect(releaseStatus('SWITCH', 'qa').label).toBe('Moving everyone');
+    expect(releaseStatus('SWITCH', 'qa-canary').label).toBe('Moving part of the players');
   });
 
   it('keeps checking while any release is still moving', () => {

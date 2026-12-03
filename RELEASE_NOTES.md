@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-03
+
+- Production releases: the release card shows how the release goes out (normal, QA first, part of the players first, or both) and only the steps it passes, on the website and the iPhone.
+
 ## [0.44.0] - 2026-12-03
 
 - Production releases: QA copies the test token with one click and opens the site, API or back office straight from the release card. People who decide releases get a phone notification when a release is ready for QA and when it reaches part of the players.
