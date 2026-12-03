@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Production releases: approve a release after QA has tested it on production, then promote it from part of the players to everyone, or roll it back, on the website and in the iPhone app. Every release in progress is shown, with a countdown to its automatic rollback.
+
 ## [0.42.0] - 2026-11-27
 
 - The iPhone app (1.6.0) opens clusters: ECS, RDS and ElastiCache list their clusters first, and a cluster shows its services, instances or nodes with their health.

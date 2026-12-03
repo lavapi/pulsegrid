@@ -5,14 +5,14 @@ import WidgetKit
 /// Keeps the Lock Screen countdowns in line with what PulseGrid reports: starts one when something begins,
 /// moves its end when it's extended, and ends it once it's over or decided.
 enum LiveActivities {
-    /// A production release waiting for a decision, or nil when none is.
+    /// A production release waiting at a gate, or nil when none is.
     static func follow(release: ProductionRelease?) {
         let wanted = release.flatMap { release -> (PulseGridActivity, PulseGridActivity.ContentState)? in
-            guard release.isWaiting, let deadline = release.holdUntil else { return nil }
+            guard release.isWaiting, let deadline = release.gateUntil else { return nil }
             let attributes = PulseGridActivity(
                 kind: .productionRelease,
                 subject: release.id,
-                title: "Release waiting",
+                title: release.gateTitle,
                 detail: release.components.map { "\($0.name) \($0.tag)" }.joined(separator: ", ")
             )
             return (attributes, .init(startsAt: release.createdAt ?? .now, endsAt: deadline))

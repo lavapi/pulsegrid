@@ -1,47 +1,88 @@
 import { describe, expect, it } from 'vitest';
 import { refusalMessage } from './production-releases-errors';
 import { loadProductionReleasesSetup } from './production-releases.settings';
-import { activeReleaseId, newestFirst, toRelease } from './release-records';
+import { isInFlight, isPointer, isWaiting, newestFirst, pointedReleaseId, toRelease } from './release-records';
 
-const HOLD_ITEM = {
-  id: { S: 'rel-20261118-0930' },
-  status: { S: 'HOLD' },
-  tags: { S: JSON.stringify({ 'frontend-next': 'main-9f8e7d6', backend: 'main-1a2b3c4' }) },
-  services: { S: JSON.stringify({ backend: { cluster: 'production' } }) },
+const QA_ITEM = {
+  id: { S: 'rel-20261203-0930' },
+  status: { S: 'QA' },
+  tags: { S: JSON.stringify({ backend: 'main-1a2b3c4' }) },
+  services: { S: JSON.stringify({ 'player-api': { canary: true } }) },
   requested_by: { S: 'ada@example.test' },
-  created_at: { N: '1794994200' },
-  hold_started_at: { S: '1794994800' },
-  hold_until: { S: '1795023600' },
-  snapshot: { S: 'pre-release-rel-20261118-0930' },
+  created_at: { N: '1796290200' },
+  gate_started_at: { S: '1796290800' },
+  gate_until: { S: '1796319600' },
+  snapshot: { S: 'pre-release-rel-20261203-0930' },
 };
 
 describe('release records', () => {
-  it('reads a release, with times stored as strings or numbers', () => {
-    expect(toRelease(HOLD_ITEM)).toEqual({
-      id: 'rel-20261118-0930',
-      status: 'HOLD',
-      components: [
-        { name: 'backend', tag: 'main-1a2b3c4' },
-        { name: 'frontend-next', tag: 'main-9f8e7d6' },
-      ],
+  it('reads a release waiting for QA, with times stored as strings or numbers', () => {
+    expect(toRelease(QA_ITEM)).toEqual({
+      id: 'rel-20261203-0930',
+      status: 'QA',
+      components: [{ name: 'backend', tag: 'main-1a2b3c4' }],
       requestedBy: 'ada@example.test',
-      createdAt: '2026-11-18T09:30:00.000Z',
-      holdStartedAt: '2026-11-18T09:40:00.000Z',
-      holdUntil: '2026-11-18T17:40:00.000Z',
+      createdAt: '2026-12-03T09:30:00.000Z',
+      gate: 'qa',
+      gateStartedAt: '2026-12-03T09:40:00.000Z',
+      gateUntil: '2026-12-03T17:40:00.000Z',
+      qaPassedBy: null,
+      qaPassedAt: null,
+      canaryPassedBy: null,
+      canaryPassedAt: null,
       decision: null,
       decidedBy: null,
-      snapshot: 'pre-release-rel-20261118-0930',
+      decidedAt: null,
+      choices: ['approve', 'rollback'],
+      snapshot: 'pre-release-rel-20261203-0930',
     });
   });
 
-  it('reads a decision, and survives broken JSON and missing fields', () => {
-    const release = toRelease({ id: { S: 'r' }, tags: { S: '{not json' }, decision: { S: 'rollback' }, decided_by: { S: 'bo' } });
-    expect(release).toMatchObject({ components: [], decision: 'ROLLBACK', decidedBy: 'bo', createdAt: null, status: 'UNKNOWN' });
+  it.each([
+    ['QA', 'qa', ['approve', 'rollback']],
+    ['SWITCH', null, ['rollback']],
+    ['CANARY', 'canary', ['promote', 'rollback']],
+    ['PROMOTE', null, ['rollback']],
+    ['STARTED', null, []],
+    ['SUCCEEDED', null, []],
+  ])('lets a %s release take only its own decisions', (status, gate, choices) => {
+    expect(toRelease({ ...QA_ITEM, status: { S: status } })).toMatchObject({ gate, choices });
   });
 
-  it('names the release in progress', () => {
-    expect(activeReleaseId({ id: { S: 'ACTIVE' }, release_id: { S: 'rel-1' } })).toBe('rel-1');
-    expect(activeReleaseId(undefined)).toBeNull();
+  it('records who passed each gate, and offers nothing once a decision waits to be acted on', () => {
+    const release = toRelease({
+      ...QA_ITEM,
+      status: { S: 'CANARY' },
+      qa_passed_by: { S: 'qa@example.test' },
+      qa_passed_at: { S: '1796292000' },
+      decision: { S: 'promote' },
+      decided_by: { S: 'lead@example.test' },
+      decided_at: { S: '1796295600' },
+    });
+    expect(release).toMatchObject({
+      qaPassedBy: 'qa@example.test',
+      qaPassedAt: '2026-12-03T10:00:00.000Z',
+      decision: 'PROMOTE',
+      decidedBy: 'lead@example.test',
+      decidedAt: '2026-12-03T11:00:00.000Z',
+      choices: [],
+    });
+    expect(isWaiting(release)).toBe(false);
+  });
+
+  it('survives broken JSON, unknown decisions and missing fields', () => {
+    const release = toRelease({ id: { S: 'r' }, tags: { S: '{not json' }, decision: { S: 'finish' } });
+    expect(release).toMatchObject({ components: [], decision: null, createdAt: null, status: 'UNKNOWN', gate: null, choices: [] });
+  });
+
+  it('tells pointers from releases, and releases in progress from ended ones', () => {
+    expect(pointedReleaseId({ id: { S: 'CURRENT#backend' }, release_id: { S: 'rel-1' } })).toBe('rel-1');
+    expect(pointedReleaseId(undefined)).toBeNull();
+    expect(isPointer({ id: { S: 'SERVICE#dreamzino-production-player-api' } })).toBe(true);
+    expect(isPointer(QA_ITEM)).toBe(false);
+    expect(isInFlight(toRelease(QA_ITEM))).toBe(true);
+    expect(isInFlight(toRelease({ ...QA_ITEM, status: { S: 'SUPERSEDED' } }))).toBe(false);
+    expect(isWaiting(toRelease(QA_ITEM))).toBe(true);
   });
 
   it('keeps the newest releases first', () => {
@@ -55,9 +96,10 @@ describe('release records', () => {
 
 describe('refusalMessage', () => {
   it.each([
-    ['No release in progress', 'There is no production release in progress.'],
-    ['Release rel-1 is not in HOLD (status SWITCH)', 'This release is no longer waiting for a decision.'],
-    ['Release rel-1 was already decided: FINISH', 'Someone already decided on this release.'],
+    ['no release of backend can take approve now.', "This release can't take that decision now. Refresh to see where it is."],
+    ['release rel-1 cannot take promote now (status QA).', "This release can't take that decision now. Refresh to see where it is."],
+    ['release rel-1 cannot take approve now (status QA, already decided: ROLLBACK by bo)', 'Someone already decided on this release.'],
+    ['No release in progress', 'This release is no longer in progress.'],
     [undefined, "PulseGrid couldn't record the decision. Try again, or use the Release production workflow in GitHub."],
   ])('turns %s into a plain sentence', (refusal, message) => {
     expect(refusalMessage(refusal)).toBe(message);
@@ -78,7 +120,11 @@ describe('production release settings', () => {
       region: 'eu-central-1',
       table: 'dreamzino-production-releases',
       decideFunction: 'dreamzino-production-release-decide',
+      components: ['backend', 'frontend-next', 'backoffice'],
     });
     expect(() => loadProductionReleasesSetup({ PRODUCTION_RELEASES_ROLE_ARN: 'nope' })).toThrow('PRODUCTION_RELEASES_ROLE_ARN');
+    expect(() =>
+      loadProductionReleasesSetup({ PRODUCTION_RELEASES_COMPONENTS: 'backend,,web' }),
+    ).toThrow('PRODUCTION_RELEASES_COMPONENTS');
   });
 });

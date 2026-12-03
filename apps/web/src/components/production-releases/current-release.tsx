@@ -1,12 +1,12 @@
 import type { ProductionRelease } from '@pulsegrid/shared';
-import { Rocket } from 'lucide-react';
+import { Check, Rocket } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Time } from '@/components/ui/time';
-import { decisionText, isWaiting, releaseStatus } from '@/lib/production-releases';
+import { decisionText, isWaiting, RELEASE_STAGES, releaseStage, releaseStatus } from '@/lib/production-releases';
 import { DecisionButtons } from './decision-buttons';
-import { HoldCountdown } from './hold-countdown';
+import { GateCountdown } from './gate-countdown';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -17,53 +17,112 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export function CurrentRelease({ release }: { release: ProductionRelease | null }) {
-  if (!release) {
-    return <EmptyState icon={Rocket} title="No release in progress" description="Production is on its current versions." />;
-  }
+/** QA, part of the players, everyone, live: done steps ticked, the current one highlighted. */
+function StageStrip({ status }: { status: string }) {
+  const current = releaseStage(status);
+  if (current === null) return null;
+  return (
+    <ol className="flex flex-wrap items-center gap-2 px-5 pt-4 text-xs" aria-label="Release stages">
+      {RELEASE_STAGES.map((stage, index) => {
+        const done = index < current || (index === current && status === 'SUCCEEDED');
+        const here = index === current && !done;
+        return (
+          <li key={stage} className="flex items-center gap-2" aria-current={here ? 'step' : undefined}>
+            <span
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 ${
+                here ? 'border-primary bg-primary/10 font-semibold' : done ? 'text-muted-foreground' : 'text-muted-foreground/60'
+              }`}
+            >
+              {done && <Check className="size-3" aria-hidden />}
+              {stage}
+            </span>
+            {index < RELEASE_STAGES.length - 1 && <span className="text-muted-foreground/60">→</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const GATE_TEXT = {
+  qa: {
+    title: 'Ready for QA: players are still on the current version',
+    help: 'Test it on production by adding the X-Release-Test header with the release token (ask for it; it is kept in AWS Secrets Manager) to your browser, with an extension such as ModHeader, for the site, its API and the back office. Use test accounts.',
+  },
+  canary: {
+    title: 'Live for part of the players',
+    help: 'Watch errors and feedback; promote it to every player, or roll it back.',
+  },
+} as const;
+
+function ReleaseCard({ release }: { release: ProductionRelease }) {
   const status = releaseStatus(release.status);
   const decided = decisionText(release);
+  const gate = release.gate ? GATE_TEXT[release.gate] : null;
+  const name = release.components.map(({ name: component }) => component).join(', ') || 'Release';
   return (
     <div className="flex flex-col gap-3">
-      {isWaiting(release) && (
+      {gate && isWaiting(release) && (
         <section
           className="flex flex-col gap-3 rounded-xl border border-warning bg-warning-soft p-5 sm:flex-row sm:items-center"
           aria-label="Decision needed"
         >
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">Live on new versions, waiting for a decision</p>
-            {release.holdUntil && (
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="font-semibold">
+              {name}: {gate.title}
+            </p>
+            <p className="text-sm">{gate.help}</p>
+            {release.gateUntil && (
               <p className="text-sm">
-                <HoldCountdown until={release.holdUntil} />
+                <GateCountdown until={release.gateUntil} />
               </p>
             )}
           </div>
-          <DecisionButtons release={release} />
         </section>
       )}
       <Card>
-        <CardHeader title={`Release ${release.id}`} action={<Badge tone={status.tone} dot>{status.label}</Badge>} />
+        <CardHeader title={`${name} · release ${release.id}`} action={<Badge tone={status.tone} dot>{status.label}</Badge>} />
+        <StageStrip status={release.status} />
         <dl className="flex flex-col gap-3 p-5 text-[13px]">
-          {decided && <Row label="Decision">{decided}</Row>}
-          <Row label="Components">
+          {decided && <Row label="Decisions">{decided}</Row>}
+          <Row label="Versions">
             <ul className="flex flex-col gap-0.5 font-mono text-xs">
-              {release.components.map(({ name, tag }) => (
-                <li key={name}>
-                  {name} <span className="text-muted-foreground">→</span> {tag}
+              {release.components.map(({ name: component, tag }) => (
+                <li key={component}>
+                  {component} <span className="text-muted-foreground">→</span> {tag}
                 </li>
               ))}
             </ul>
           </Row>
           <Row label="Requested by">{release.requestedBy ?? '—'}</Row>
           <Row label="Started">{release.createdAt ? <Time value={release.createdAt} /> : '—'}</Row>
-          {release.holdUntil && (
+          {release.gateUntil && (
             <Row label="Rolls back by itself at">
-              <Time value={release.holdUntil} />
+              <Time value={release.gateUntil} />
             </Row>
           )}
           {release.snapshot && <Row label="Database snapshot">{release.snapshot}</Row>}
         </dl>
+        {release.choices.length > 0 && (
+          <div className="border-t px-5 py-4">
+            <DecisionButtons release={release} />
+          </div>
+        )}
       </Card>
+    </div>
+  );
+}
+
+/** The releases in progress, one per component at most. */
+export function CurrentReleases({ releases }: { releases: ProductionRelease[] }) {
+  if (releases.length === 0) {
+    return <EmptyState icon={Rocket} title="No release in progress" description="Production is on its current versions." />;
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      {releases.map((release) => (
+        <ReleaseCard key={release.id} release={release} />
+      ))}
     </div>
   );
 }

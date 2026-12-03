@@ -8,7 +8,7 @@ private func decode<T: Decodable>(_ json: String) throws -> T {
 
 struct HomeTests {
     @Test func putsTheMostUrgentFirst() throws {
-        let release: ProductionRelease = try decode(#"{"id":"r1","status":"HOLD","components":[{"name":"api","tag":"v2"}],"requestedBy":null,"createdAt":null,"holdUntil":null,"decision":null,"decidedBy":null}"#)
+        let release: ProductionRelease = try decode(#"{"id":"r1","status":"QA","components":[{"name":"api","tag":"v2"}],"requestedBy":null,"createdAt":null,"gate":"qa","gateUntil":null,"decision":null,"decidedBy":null,"choices":["approve","rollback"]}"#)
         let request: DatabaseAccessRequest = try decode(#"{"id":"q1","requestedBy":"vic","requestedByEmail":"vic@example.test","userName":"vic@example.test","hours":2,"reason":"Check","status":"pending","createdAt":"2026-11-27T10:00:00Z","expiresAt":"2026-11-28T10:00:00Z","decidedBy":null,"declineReason":null}"#)
         let resource: Resource = try decode(#"{"id":"s1","type":"ecs-service","name":"worker","status":"ACTIVE","health":"degraded","region":"eu-central-1"}"#)
         let test: FailoverTest = try decode(#"{"id":"E1","region":"eu-central-1","label":"Stop tasks","state":"running","reason":null,"startedAt":null,"endedAt":null}"#)
@@ -21,7 +21,7 @@ struct HomeTests {
     }
 
     @Test func leavesOutADecidedReleaseAndEmptyLists() throws {
-        let decided: ProductionRelease = try decode(#"{"id":"r1","status":"HOLD","components":[],"requestedBy":null,"createdAt":null,"holdUntil":null,"decision":"FINISH","decidedBy":"ada"}"#)
+        let decided: ProductionRelease = try decode(#"{"id":"r1","status":"QA","components":[],"requestedBy":null,"createdAt":null,"gate":"qa","gateUntil":null,"decision":"APPROVE","decidedBy":"ada","choices":[]}"#)
         #expect(NeedsYou.items(release: decided, requests: [], unhealthy: [], failedPipelines: [], failover: []).isEmpty)
     }
 }

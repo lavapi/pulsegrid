@@ -1,7 +1,7 @@
 import { hasPermission, type ProductionRelease, type ProductionReleasesView } from '@pulsegrid/shared';
 import { Rocket } from 'lucide-react';
 import { redirect } from 'next/navigation';
-import { CurrentRelease } from '@/components/production-releases/current-release';
+import { CurrentReleases } from '@/components/production-releases/current-release';
 import { ReleaseHistory } from '@/components/production-releases/release-history';
 import { EmptyState } from '@/components/ui/empty-state';
 import { LiveRefresh } from '@/components/ui/live-refresh';
@@ -10,7 +10,7 @@ import { isInFlight } from '@/lib/production-releases';
 import { apiGetOptional, getCurrentUser } from '@/lib/server-api';
 
 const IN_FLIGHT_REFRESH_MS = 10_000;
-const CANT_READ = "PulseGrid couldn't read the production release right now. Try again in a minute.";
+const CANT_READ = "PulseGrid couldn't read the production releases right now. Try again in a minute.";
 
 export default async function ProductionReleasesPage() {
   const user = await getCurrentUser();
@@ -26,7 +26,7 @@ export default async function ProductionReleasesPage() {
     <>
       <PageHeader
         title="Production releases"
-        description="Finish or roll back a production release while it waits for a decision"
+        description="Approve a release after QA, promote it from part of the players to everyone, or roll it back"
       />
       {!view ? (
         <>
@@ -35,8 +35,8 @@ export default async function ProductionReleasesPage() {
         </>
       ) : view.ready ? (
         <>
-          <LiveRefresh active={isInFlight(view.current)} activeMs={IN_FLIGHT_REFRESH_MS} />
-          <CurrentRelease release={view.current} />
+          <LiveRefresh active={isInFlight(view.releases)} activeMs={IN_FLIGHT_REFRESH_MS} />
+          <CurrentReleases releases={view.releases} />
           {history ? (
             history.length > 0 && <ReleaseHistory releases={history} />
           ) : (

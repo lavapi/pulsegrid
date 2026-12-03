@@ -6,7 +6,7 @@ import { timeLeft } from '@/lib/production-releases';
 const TICK_MS = 15_000;
 
 /** The time left until the release rolls back by itself, counting down while the page is open. */
-export function HoldCountdown({ until }: { until: string }) {
+export function GateCountdown({ until }: { until: string }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {

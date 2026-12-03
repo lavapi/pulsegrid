@@ -1,11 +1,11 @@
 import { DynamoDBClient, GetItemCommand, ScanCommand } from '@aws-sdk/client-dynamodb';
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
-import type { ProductionRelease } from '@pulsegrid/shared';
+import type { ProductionRelease, ProductionReleaseChoice } from '@pulsegrid/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { assumedRoleCredentials } from '../common/assumed-role';
 import { MESSAGES, ProductionReleaseError } from './production-releases-errors';
 import { PRODUCTION_RELEASES_SETUP, type ProductionReleasesSetup } from './production-releases.settings';
-import { ACTIVE_ID, activeReleaseId, type ReleaseItem, toRelease } from './release-records';
+import { currentPointerId, isInFlight, pointedReleaseId, type ReleaseItem, toRelease } from './release-records';
 
 const SESSION_NAME = 'pulsegrid-production-releases';
 const MAX_SCAN_PAGES = 20;
@@ -55,11 +55,19 @@ export class ProductionReleasesAws {
     return item;
   }
 
-  /** The release in progress, which the ACTIVE marker points to, or null between releases. */
-  async current(): Promise<ProductionRelease | null> {
-    const id = activeReleaseId(await this.item(ACTIVE_ID));
-    const item = id ? await this.item(id) : undefined;
-    return item ? toRelease(item) : null;
+  /** The releases in progress, at most one per component (its CURRENT#<component> pointer), oldest first. */
+  async current(): Promise<ProductionRelease[]> {
+    const { setup } = this.ready();
+    const releases = await Promise.all(
+      setup.components.map(async (component) => {
+        const id = pointedReleaseId(await this.item(currentPointerId(component)));
+        const item = id ? await this.item(id) : undefined;
+        return item ? toRelease(item) : null;
+      }),
+    );
+    return releases
+      .filter((release): release is ProductionRelease => release !== null && isInFlight(release))
+      .sort((left, right) => (left.createdAt ?? '').localeCompare(right.createdAt ?? ''));
   }
 
   async allItems(): Promise<ReleaseItem[]> {
@@ -77,13 +85,13 @@ export class ProductionReleasesAws {
     return items;
   }
 
-  async decide(decision: 'finish' | 'rollback', by: string): Promise<DecideOutcome> {
+  async decide(decision: ProductionReleaseChoice, by: string, component: string): Promise<DecideOutcome> {
     const { clients, setup } = this.ready();
     const output = await clients.lambda.send(
       new InvokeCommand({
         FunctionName: setup.decideFunction,
         InvocationType: 'RequestResponse',
-        Payload: new TextEncoder().encode(JSON.stringify({ decision, by })),
+        Payload: new TextEncoder().encode(JSON.stringify({ decision, by, component })),
       }),
     );
     const payload = decode(output.Payload);

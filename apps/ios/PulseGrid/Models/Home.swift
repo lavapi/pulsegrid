@@ -2,7 +2,7 @@ import Foundation
 
 /// Something waiting on the person, most urgent first.
 nonisolated enum NeedsYou: Identifiable {
-    /// A production release holding for a decision, which rolls back by itself at the end of its hold.
+    /// A production release waiting at a gate, which rolls back by itself unless someone passes it.
     case productionRelease(ProductionRelease)
     /// Database access requests waiting for an approver, oldest first.
     case accessRequests([DatabaseAccessRequest])
