@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-03
+
+### Changed
+
+- CI runs only when started by hand (Actions → CI → Run workflow, or `gh workflow run CI --ref <branch>`), no longer on every pull request and push, to keep GitHub Actions costs down. Start it on a pull request's branch before merging: `develop` still requires its checks.
+- Production releases follow the new release flow: a QA gate, where QA tests the release on production with the `X-Release-Test` header while players stay on the current version, then part of the players (30%), then everyone. The page shows every release in progress, one per component, with a stage strip and the gate's countdown, and offers only the decisions the release can take: **Approve**, **Promote to everyone**, **Reject** or **Roll back**. The API reads each component's `CURRENT#<component>` pointer (new setting `PRODUCTION_RELEASES_COMPONENTS`) instead of the `ACTIVE` marker the releases no longer write, sends the component with each decision, and returns `releases` beside `current`. Push notifications come once per gate. Decisions are audited as `production.release.approved`, `production.release.promoted` and `production.release.rolled_back`; the permission is now named **Approve, promote or roll back production releases**.
+- iPhone app: the production release screen shows every release in progress with its gate countdown and the same decisions; Home, Deploys and the Live Activity follow the release that rolls back soonest.
+- iPhone app: new navigation. Four tabs, Home, Services, Deploys and Access, plus Search, which finds any service, database, cache or server by name. Tap a screen's title to switch AWS account. Your picture at the top opens your profile, notifications, project and sign-out, and the More tab is gone: Environments and Costs are on Home, Failover tests and Cloud activity on Services, and Pipelines and Activity on Deploys. A notification about a service now opens that service. The app needs iOS 18 or later.
+- iPhone app: a new **Home**. **Needs you** puts what's waiting on you first, most urgent at the top: a production release waiting for a decision with its countdown, database access requests, services that are down, failover tests running, and failed pipelines, each opening where you act on it. Below it: health as a ring with a tile for each kind of service, this month's costs with a chart of the services that cost most, and the latest changes.
+- iPhone app: **Services** lists every service in the account at once, by kind and cluster, with problems first. Chips at the top filter by kind and show how many need attention. A service's page opens with its health, status and load, the load charts are filled and show the value under your finger, and logs, requests and database activity are tiles.
+- iPhone app: **Deploys** brings releases and pipelines together. A production release waiting for you comes first with its countdown, then pipelines running now, what's deployed for each service with its stages, and what failed, filtered by All, Running or Failed. Start a pipeline from the top, and the tab refreshes while something runs. A run's jobs show as a bar of stages.
+- iPhone app: database access counts down on a ring that empties as time runs out and turns orange in the last 15 minutes, with the end time beside it.
+- iPhone app: **Live Activities**. A production release waiting for your decision, and your own database access, count down on the Lock Screen and in the Dynamic Island, end when they're over, and move when access is extended.
+- iPhone app: **widgets**. **Health** shows the account's healthy share on the Home Screen and Lock Screen, and **Needs you** shows how many things wait on you. They show what Home last loaded and never hold your sign-in. The app is now version 2.0.0.
+
+### Added
+
+- iPhone app: approvers see who has database access now, with a live countdown, and access granted outside PulseGrid. They can give access, extend it or revoke it, each with a fresh authenticator code, and the list refreshes while AWS is still working on a change.
+- iPhone app: start failover tests from **More → Failover tests**: one template, a group or every test, with the run order, production's extra confirmation and the name typed out, as on the website. Recent tests and group runs open live pages that refresh while they run, show each step or test in turn, and can be stopped. Past reports moved under **History**. The app is now version 1.7.0.
+
+### Fixed
+
+- iPhone app: a wrong authenticator code shows "That code is incorrect." instead of signing you out.
+- iPhone app: tapping a notification opened the app and closed it straight away. It now opens the screen the notification is about. The app is now version 1.7.1.
+
 ## [0.42.0] - 2026-11-27
 
 ### Added

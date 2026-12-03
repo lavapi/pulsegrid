@@ -105,9 +105,9 @@ nonisolated extension String {
 
 extension ProductionRelease {
     var outcomeTone: Tone {
-        switch decision {
-        case "FINISH": .good
-        case "ROLLBACK": .bad
+        switch status {
+        case "SUCCEEDED": .good
+        case "ROLLED_BACK", "FAILED", "ABORT": .bad
         default: isWaiting ? .warning : .neutral
         }
     }

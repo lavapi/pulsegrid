@@ -38,6 +38,7 @@ pnpm test
 ```
 
 - Add or update tests for the behaviour you change.
+- CI doesn't start by itself. Before merging, start it on your branch (Actions → CI → Run workflow, or `gh workflow run CI --ref <branch>`): `develop` requires its checks.
 - Update the docs in `docs/` when behaviour changes, and add a line under **Unreleased** in `CHANGELOG.md` and `RELEASE_NOTES.md`.
 - Use Conventional Commits, such as `feat:`, `fix:`, `docs:`, `refactor:` or `test:`.
 

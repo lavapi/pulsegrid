@@ -17,36 +17,66 @@ function ComponentList({ release }: { release: ProductionRelease }) {
   );
 }
 
-/** Finish or roll back the release waiting in its hold; each asks first, naming what it changes. */
+interface Choice {
+  label: string;
+  variant: 'primary' | 'danger';
+  description: string;
+  success: string;
+}
+
+const choiceFor = (choice: ProductionReleaseChoice, release: ProductionRelease): Choice => {
+  if (choice === 'approve') {
+    return {
+      label: 'Approve',
+      variant: 'primary',
+      description: 'QA passed. Part of the players move to these versions; the rest stay on the current ones until someone promotes it.',
+      success: 'Approved. Part of the players move to it within a few minutes.',
+    };
+  }
+  if (choice === 'promote') {
+    return {
+      label: 'Promote to everyone',
+      variant: 'primary',
+      description: 'Every player moves to these versions; the old versions are retired after the bake.',
+      success: 'Promoted. Every player moves to it within a few minutes.',
+    };
+  }
+  return {
+    label: release.gate === 'qa' ? 'Reject' : 'Roll back',
+    variant: 'danger',
+    description:
+      release.gate === 'qa'
+        ? 'The new versions are removed; players never see them. Database migrations it ran stay.'
+        : 'Every player goes back to the old versions within a few minutes.',
+    success: 'Rolling back. It starts within about a minute.',
+  };
+};
+
+/** The decisions the release can take now; each asks first, naming what it changes. */
 export function DecisionButtons({ release }: { release: ProductionRelease }) {
   const { pending, run } = useRefreshingAction();
 
-  const decide = (decision: ProductionReleaseChoice, success: string) =>
-    run(() => apiSend('/production-releases/decide', 'POST', { decision }), success);
-
   return (
     <div className="flex flex-wrap gap-2">
-      <ConfirmButton
-        label="Finish release"
-        triggerVariant="primary"
-        title={`Finish release ${release.id}?`}
-        description="Players stay on these versions, the old versions are retired after the bake, and the release finishes."
-        details={<ComponentList release={release} />}
-        confirmLabel="Finish release"
-        confirmVariant="primary"
-        disabled={pending}
-        onConfirm={() => decide('finish', 'Release finishing. It moves on within about a minute.')}
-      />
-      <ConfirmButton
-        label="Roll back"
-        triggerVariant="danger"
-        title={`Roll back release ${release.id}?`}
-        description="Every service goes back to its old version. Players move back within a few minutes."
-        details={<ComponentList release={release} />}
-        confirmLabel="Roll back"
-        disabled={pending}
-        onConfirm={() => decide('rollback', 'Rolling back. It starts within about a minute.')}
-      />
+      {release.choices.map((choice) => {
+        const { label, variant, description, success } = choiceFor(choice, release);
+        return (
+          <ConfirmButton
+            key={choice}
+            label={label}
+            triggerVariant={variant}
+            title={`${label}: release ${release.id}?`}
+            description={description}
+            details={<ComponentList release={release} />}
+            confirmLabel={label}
+            confirmVariant={variant}
+            disabled={pending}
+            onConfirm={() =>
+              run(() => apiSend('/production-releases/decide', 'POST', { decision: choice, releaseId: release.id }), success)
+            }
+          />
+        );
+      })}
     </div>
   );
 }

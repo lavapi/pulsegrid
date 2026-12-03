@@ -21,22 +21,27 @@ import { TenantDatabase } from '../database/tenant-database';
 import { MESSAGES, ProductionReleaseError, refusalMessage } from './production-releases-errors';
 import { ProductionReleasesAws } from './production-releases.aws';
 import { PRODUCTION_RELEASES_SETUP, type ProductionReleasesSetup } from './production-releases.settings';
-import { ACTIVE_ID, isWaiting, newestFirst, toRelease, WAITING } from './release-records';
+import { isPointer, isWaiting, newestFirst, toRelease } from './release-records';
 
 const HISTORY_SIZE = 20;
 
-const DECISIONS = { finish: 'FINISH', rollback: 'ROLLBACK' } as const;
-const ACTIONS = { finish: 'production.release.finished', rollback: 'production.release.rolled_back' } as const;
+const DECISIONS = { approve: 'APPROVE', promote: 'PROMOTE', rollback: 'ROLLBACK' } as const;
+const ACTIONS = {
+  approve: 'production.release.approved',
+  promote: 'production.release.promoted',
+  rollback: 'production.release.rolled_back',
+} as const;
 const FAILED_ACTION = 'production.release.decision_failed';
 
-/** Why a decision can't be made on this release, or null when it is waiting for one. */
-const refusalFor = (release: ProductionRelease | null): string | null => {
+/** Why this decision can't be made on this release now, or null when it can. */
+const refusalFor = (release: ProductionRelease | undefined, choice: ProductionReleaseChoice): string | null => {
   if (!release) return MESSAGES.noRelease;
   if (release.decision) return MESSAGES.alreadyDecided(release.decidedBy);
-  return release.status === WAITING ? null : MESSAGES.notWaiting;
+  if (!release.choices.includes(choice)) return MESSAGES.notNow;
+  return release.components.length === 1 ? null : MESSAGES.cantDecide;
 };
 
-/** Production releases waiting in their hold, and the person who finishes or rolls one back. */
+/** Production releases at their gates, and the person who approves, promotes or rolls one back. */
 @Injectable()
 export class ProductionReleasesService {
   private readonly logger = new Logger(ProductionReleasesService.name);
@@ -53,22 +58,23 @@ export class ProductionReleasesService {
     if (!(await this.shownIn(auth.tenantId))) {
       return { ready: false };
     }
-    return { ready: true, current: await this.reading(() => this.aws.current()) };
+    const releases = await this.reading(() => this.aws.current());
+    return { ready: true, releases, current: releases[0] ?? null };
   }
 
-  /** 1 while a release waits for a decision, for the badge beside the menu entry. */
+  /** How many releases wait at a gate for a decision, for the badge beside the menu entry. */
   async waiting(auth: AuthContext): Promise<{ count: number }> {
     if (!(await this.shownIn(auth.tenantId))) {
       return { count: 0 };
     }
-    const current = await this.aws.current().catch(() => null);
-    return { count: isWaiting(current) ? 1 : 0 };
+    const releases = await this.aws.current().catch(() => []);
+    return { count: releases.filter(isWaiting).length };
   }
 
   async history(auth: AuthContext): Promise<ProductionRelease[]> {
     await this.requireShown(auth);
     return this.reading(async () => {
-      const releases = (await this.aws.allItems()).filter((item) => item['id']?.S !== ACTIVE_ID).map(toRelease);
+      const releases = (await this.aws.allItems()).filter((item) => !isPointer(item)).map(toRelease);
       return newestFirst(releases, HISTORY_SIZE);
     });
   }
@@ -76,17 +82,19 @@ export class ProductionReleasesService {
   async decide(
     auth: AuthContext,
     choice: ProductionReleaseChoice,
+    releaseId: string,
     ipAddress: string | undefined,
   ): Promise<ProductionReleaseDecisionResult> {
     await this.requireShown(auth);
-    const release = await this.reading(() => this.aws.current());
-    const refusal = refusalFor(release);
+    const release = (await this.reading(() => this.aws.current())).find(({ id }) => id === releaseId);
+    const refusal = refusalFor(release, choice);
     if (refusal || !release) {
-      await this.record(auth, FAILED_ACTION, release?.id ?? null, choice, ipAddress, refusal ?? MESSAGES.noRelease);
+      await this.record(auth, FAILED_ACTION, release?.id ?? releaseId, choice, ipAddress, refusal ?? MESSAGES.noRelease);
       throw new ConflictException(refusal ?? MESSAGES.noRelease);
     }
 
-    const outcome = await this.aws.decide(choice, auth.email).catch((error: unknown) => {
+    const [component] = release.components;
+    const outcome = await this.aws.decide(choice, auth.email, component?.name ?? '').catch((error: unknown) => {
       this.logger.warn(`Deciding release ${release.id} failed: ${error instanceof Error ? error.name : 'unknown error'}`);
       return null;
     });

@@ -10,7 +10,7 @@ A PulseGrid that's only on the company network is reached the same way a laptop 
 
 - **Overview:** health by service for the selected account, and what's degraded.
 - **Releases:** what is deployed where, for the selected account.
-- **Production:** for people who decide production releases, finish or roll back the release waiting in its hold.
+- **Production:** for people who decide production releases, approve a release after QA, promote it to everyone or roll it back.
 - **Access:** approvers approve, with their authenticator code, or decline database access requests. Everyone else requests access and follows their request.
 - **More:** pipelines running and failed, Activity, the project switcher, notifications, the server and sign out.
 
@@ -64,7 +64,7 @@ The app registers its phone with `PUT /api/devices/push` after the person allows
 |---|---|
 | A new database access request | People with **Grant production database access** |
 | A request was approved or declined | The person who asked |
-| A production release is waiting for a decision | People with **Finish or roll back production releases**, once per release |
+| A production release is ready for QA, or live for part of the players | People with **Approve, promote or roll back production releases**, once per gate |
 | A service turned degraded | Everyone in the project who turned it on: production is on by default, staging off. Once per service until it's healthy again, and not again within 30 minutes of recovering |
 | A pipeline you started or re-ran from PulseGrid failed | The person who started it. Runs are followed for up to 6 hours |
 | Your production database access ends in 15 minutes | The person with the access, again if the access is extended. Under the database access switch |

@@ -15,9 +15,12 @@ import { ProductionReleasesService } from './production-releases.service';
 
 const READ_LIMIT = { default: { limit: 120, ttl: 60_000 } };
 const DECIDE_LIMIT = { default: { limit: 10, ttl: 60_000 } };
-const decideSchema = z.object({ decision: z.enum(['finish', 'rollback']) });
+const decideSchema = z.object({
+  decision: z.enum(['approve', 'promote', 'rollback']),
+  releaseId: z.string().trim().min(1).max(200),
+});
 
-/** The production release waiting in its hold, its history, and finishing or rolling it back. */
+/** The production releases in progress, their history, and approving, promoting or rolling one back. */
 @Controller('production-releases')
 @RequirePermission('production.release.decide')
 @UseGuards(ThrottlerGuard)
@@ -49,9 +52,9 @@ export class ProductionReleasesController {
   @Throttle(DECIDE_LIMIT)
   decide(
     @CurrentAuth() auth: AuthContext,
-    @Body(new ZodPipe(decideSchema, 'Choose to finish or roll back the release.')) body: z.infer<typeof decideSchema>,
+    @Body(new ZodPipe(decideSchema, 'Choose to approve, promote or roll back a release.')) body: z.infer<typeof decideSchema>,
     @Req() request: Request,
   ): Promise<ProductionReleaseDecisionResult> {
-    return this.releases.decide(auth, body.decision, request.ip);
+    return this.releases.decide(auth, body.decision, body.releaseId, request.ip);
   }
 }

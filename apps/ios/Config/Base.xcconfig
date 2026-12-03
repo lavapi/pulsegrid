@@ -1,5 +1,5 @@
 // Settings for every target. Kept in files so changes read clearly in review.
-IPHONEOS_DEPLOYMENT_TARGET = 17.4
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
 SDKROOT = iphoneos
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator
 SUPPORTS_MACCATALYST = NO
@@ -17,6 +17,6 @@ ALWAYS_SEARCH_USER_PATHS = NO
 CODE_SIGN_STYLE = Automatic
 // LavaPi LLC's Apple Developer team.
 DEVELOPMENT_TEAM = 795Z938JQD
-MARKETING_VERSION = 1.6.0
+MARKETING_VERSION = 2.0.0
 // Raised for every upload to App Store Connect, which takes each build number once.
-CURRENT_PROJECT_VERSION = 7
+CURRENT_PROJECT_VERSION = 10

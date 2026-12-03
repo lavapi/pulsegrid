@@ -79,6 +79,20 @@ struct APIClientTests {
         #expect(signedOut)
     }
 
+    @Test func showsAWrongCodeWithoutSigningOut() async {
+        var signedOut = false
+        let api = APIClient(baseURL: { URL(string: "https://pulsegrid.example")! }, token: { "secret-token" }) { request in
+            let signedIn = request.url?.path == "/api/me"
+            let response = HTTPURLResponse(url: request.url!, statusCode: signedIn ? 200 : 401, httpVersion: nil, headerFields: nil)!
+            return (Data((signedIn ? "{}" : #"{"message":"That code is incorrect."}"#).utf8), response)
+        }
+        api.onSignedOut = { signedOut = true }
+        await #expect(throws: AppError.refused("That code is incorrect.")) {
+            try await api.postIgnoringResponse("database-access/grants/g1/revoke")
+        }
+        #expect(!signedOut)
+    }
+
     @Test func treatsAnUnreachableGatewayAsTheVPN() {
         #expect(APIClient.refusal(from: Data(), status: 504) == .unreachable)
         #expect(APIClient.refusal(from: Data("<html>".utf8), status: 500) == .unexpected)
@@ -122,15 +136,24 @@ struct DecodingTests {
         #expect(grant == nil)
     }
 
-    @Test func readsTheProductionReleaseWaitingForADecision() throws {
-        let view: ProductionReleasesView = try decode(#"""
-        {"ready":true,"current":{"id":"rel-1","status":"HOLD","components":[{"name":"backend","tag":"main-1a2b3c4"}],
-         "requestedBy":"ada@example.test","createdAt":"2026-11-18T09:30:00.000Z","holdStartedAt":null,
-         "holdUntil":"2026-11-18T17:40:00.000Z","decision":null,"decidedBy":null,"snapshot":null}}
-        """#)
-        guard case .ready(let release?) = view else { Issue.record("expected a release"); return }
-        #expect(release.isWaiting)
-        #expect(release.components.first?.tag == "main-1a2b3c4")
+    @Test func readsTheProductionReleasesWaitingAtAGate() throws {
+        let release = #"""
+        {"id":"rel-1","status":"CANARY","components":[{"name":"backend","tag":"main-1a2b3c4"}],
+         "requestedBy":"ada@example.test","createdAt":"2026-12-03T09:30:00.000Z","gate":"canary","gateStartedAt":null,
+         "gateUntil":"2026-12-03T17:40:00.000Z","qaPassedBy":"qa@example.test","qaPassedAt":null,"canaryPassedBy":null,
+         "canaryPassedAt":null,"decision":null,"decidedBy":null,"decidedAt":null,"choices":["promote","rollback"],"snapshot":null}
+        """#
+        let view: ProductionReleasesView = try decode(#"{"ready":true,"releases":[\#(release)],"current":\#(release)}"#)
+        guard case .ready(let releases) = view, let first = releases.first else { Issue.record("expected a release"); return }
+        #expect(first.isWaiting)
+        #expect(first.allowed == ["promote", "rollback"])
+        #expect(first.gateTitle == "Release on part of the players")
+        #expect(view.mostUrgent?.id == "rel-1")
+
+        // An older server sends only the release in progress as current.
+        let older: ProductionReleasesView = try decode(#"{"ready":true,"current":\#(release)}"#)
+        guard case .ready(let fromCurrent) = older else { Issue.record("expected a release"); return }
+        #expect(fromCurrent.map(\.id) == ["rel-1"])
 
         let notSetUp: ProductionReleasesView = try decode(#"{"ready":false}"#)
         guard case .notSetUp = notSetUp else { Issue.record("expected not set up"); return }
@@ -148,13 +171,18 @@ struct DecodingTests {
 
 struct NotificationRoutingTests {
     @Test func opensTheScreenANotificationIsAbout() {
-        #expect(MainTabs.tab(for: "/settings/database-access") == .access)
-        #expect(MainTabs.tab(for: "/database-access") == .access)
-        #expect(MainTabs.tab(for: "/production-releases") == .releases)
-        #expect(MainTabs.tab(for: "/infrastructure/r1") == .infrastructure)
-        #expect(MainTabs.resourceId(in: "/infrastructure/r1") == "r1")
-        #expect(MainTabs.resourceId(in: "/infrastructure") == nil)
-        #expect(MainTabs.tab(for: "/somewhere-else") == nil)
+        #expect(AppRoute(path: "/settings/database-access") == .databaseAccess)
+        #expect(AppRoute(path: "/database-access")?.tab == .access)
+        #expect(AppRoute(path: "/database-access")?.opensScreen == false)
+        #expect(AppRoute(path: "/production-releases") == .productionRelease)
+        #expect(AppRoute(path: "/production-releases")?.tab == .deploys)
+        #expect(AppRoute(path: "/infrastructure/ecs/r1") == .resource(id: "r1"))
+        #expect(AppRoute(path: "/infrastructure/r1") == .services)
+        #expect(AppRoute(path: "/pipelines/runs/a1/run1") == .pipelineRun(appId: "a1", runId: "run1"))
+        #expect(AppRoute(path: "/costs")?.tab == .home)
+        #expect(AppRoute(path: "/activity/cloud") == .cloudActivity)
+        #expect(AppRoute(path: "/account/notifications") == .notifications)
+        #expect(AppRoute(path: "/somewhere-else") == nil)
     }
 }
 

@@ -40,35 +40,80 @@ nonisolated struct ProductionRelease: Decodable, Equatable {
     let components: [ProductionReleaseComponent]
     let requestedBy: String?
     let createdAt: Date?
-    let holdUntil: Date?
+    /// "qa" while QA tests it with players still on the old version, "canary" while part of the players are on it.
+    let gate: String?
+    /// When it rolls back by itself unless someone passes the gate.
+    let gateUntil: Date?
+    let qaPassedBy: String?
+    let canaryPassedBy: String?
     let decision: String?
     let decidedBy: String?
+    /// What can be decided now: approve, promote, rollback.
+    let choices: [String]?
 
-    /// In its hold and not yet finished or rolled back.
-    var isWaiting: Bool { status == "HOLD" && decision == nil }
+    /// At a gate, and nobody has decided yet.
+    var isWaiting: Bool { gate != nil && decision == nil }
 
-    /// How the release ended, or where it is now.
+    var allowed: [String] { decision == nil ? choices ?? [] : [] }
+
+    /// What the release waits for, for cards and the Lock Screen.
+    var gateTitle: String { gate == "qa" ? "Release ready for QA" : "Release on part of the players" }
+
+    /// Where the release is, in plain words.
     var outcome: String {
-        switch decision {
-        case "FINISH": "Finished"
-        case "ROLLBACK": "Rolled back"
-        default: isWaiting ? "Waiting" : status.sentenceCased
+        switch status {
+        case "PREPARING": "Preparing"
+        case "STARTED": "Starting new versions"
+        case "QA": "Waiting for QA"
+        case "SWITCH": "Moving part of the players"
+        case "CANARY": "On part of the players"
+        case "PROMOTE": "Moving everyone"
+        case "SUCCEEDED": "Live"
+        case "ABORT": "Rolling back"
+        case "ROLLED_BACK": "Rolled back"
+        case "FAILED": "Failed"
+        case "SUPERSEDED": "Replaced by a newer release"
+        default: status.sentenceCased
         }
+    }
+
+    /// Who passed the gates and who decided, such as "QA approved by ada · Promoted by bo".
+    var decisions: String? {
+        let pending = ["APPROVE": "Approved", "PROMOTE": "Promoted", "ROLLBACK": "Rolled back"]
+        let parts = [
+            qaPassedBy.map { "QA approved by \($0)" },
+            canaryPassedBy.map { "Promoted by \($0)" },
+            decision.map { "\(pending[$0] ?? $0.sentenceCased)\(decidedBy.map { " by \($0)" } ?? "")" },
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
-/// The production release page: not set up here, or the release in progress if there is one.
+/// The production release page: not set up here, or the releases in progress, one per component at most.
 nonisolated enum ProductionReleasesView: Decodable {
     case notSetUp
-    case ready(current: ProductionRelease?)
+    case ready(releases: [ProductionRelease])
 
-    private enum Keys: String, CodingKey { case ready, current }
+    private enum Keys: String, CodingKey { case ready, releases, current }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: Keys.self)
-        self = try container.decode(Bool.self, forKey: .ready)
-            ? .ready(current: try container.decodeIfPresent(ProductionRelease.self, forKey: .current))
-            : .notSetUp
+        guard try container.decode(Bool.self, forKey: .ready) else {
+            self = .notSetUp
+            return
+        }
+        // An older server sends the one release in progress as current.
+        if let releases = try container.decodeIfPresent([ProductionRelease].self, forKey: .releases) {
+            self = .ready(releases: releases)
+        } else {
+            self = .ready(releases: [try container.decodeIfPresent(ProductionRelease.self, forKey: .current)].compactMap { $0 })
+        }
+    }
+
+    /// The release waiting at a gate that rolls back soonest, if any.
+    var mostUrgent: ProductionRelease? {
+        guard case .ready(let releases) = self else { return nil }
+        return releases.filter(\.isWaiting).min { ($0.gateUntil ?? .distantFuture) < ($1.gateUntil ?? .distantFuture) }
     }
 }
 
